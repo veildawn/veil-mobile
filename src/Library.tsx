@@ -1,5 +1,5 @@
 import { useFocusEffect } from '@react-navigation/native';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import {
   Alert, AppState, FlatList, Image, Keyboard, Pressable, RefreshControl, StyleSheet, Text, TextInput,
   useWindowDimensions, View,
@@ -10,15 +10,14 @@ import {
   Notice, shared, target, ToolbarButton, useUI,
 } from './chrome';
 import { IOSGlass } from './Glass';
-import { NewConversation } from './Models';
 import { watchAccess } from './live';
 import { ConnectionForm } from './Connect';
 import { Agent } from './LibraryIcons';
 import { HostList, largeHostList } from './HostList';
 import { closed, libraryRows, type Filter } from './projects';
 import { useSession, type Page } from './session';
-import { draftKey, initialHost } from './state';
-import type { Library, PairedHost, Project, VeilThread } from './transport';
+import { draftKey, initialHost, projectDraftKey } from './state';
+import type { Library, PairedHost, VeilThread } from './transport';
 
 function useList<T>(fetch: () => Promise<T> | undefined, apply: (rows: T) => void,
   nextRefresh?: (rows: T) => number) {
@@ -75,7 +74,7 @@ function threadRefreshDelay({ threads: rows }: Library) {
 
 export function Hosts({ navigation }: Page<'Hosts'>) {
   const { t, copy } = useUI();
-  const { transport, hosts, setHosts, dispatch } = useSession();
+  const { transport, hosts, setHosts, dispatch, lastModels } = useSession();
   const [selected, setSelected] = useState<PairedHost>();
   const firstLoad = useRef(true);
   const load = useCallback(() => transport?.listHosts(), [transport]);
@@ -95,6 +94,7 @@ export function Hosts({ navigation }: Page<'Hosts'>) {
       { text: copy.cancel, style: 'cancel' },
       { text: copy.forget, style: 'destructive', onPress: () => {
         void transport.forget(host.id).then(() => {
+          lastModels.delete(host.id);
           dispatch({ type: 'forget', hostId: host.id });
           setHosts(current => current.filter(item => item.id !== host.id));
           reload();
@@ -172,7 +172,6 @@ export function Threads({ navigation, route }: Page<'Threads'>) {
   const host = hosts.find(item => item.id === route.params.host.id) ?? route.params.host;
   const { bottom } = useSafeAreaInsets();
   const [{ threads, projects }, setLibrary] = useState<Library>({ threads: [], projects: [] });
-  const [creating, setCreating] = useState<Project>();
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [filtering, setFiltering] = useState(false);
@@ -181,8 +180,7 @@ export function Threads({ navigation, route }: Page<'Threads'>) {
   const load = useCallback(() => transport?.library?.(host.id) ??
     transport?.listThreads(host.id).then(threads => ({ threads, projects: [] })), [transport, host.id, host.canCreate]);
   const { loading, failed, reload } = useList(load, setLibrary, threadRefreshDelay);
-  const canCreate = !!(host.canSend !== false && host.canCreate && transport?.createThread);
-  useEffect(() => { if (!canCreate) setCreating(undefined); }, [canCreate]);
+  const canCreate = !!(host.canSend !== false && host.canCreate && transport?.createThread && transport.providers);
   useFocusEffect(useCallback(() => {
     if (!transport?.subscribeAccess) return;
     let stop: (() => void) | undefined;
@@ -281,13 +279,21 @@ export function Threads({ navigation, route }: Page<'Threads'>) {
             <Text style={[shared.meta, s.count, { color: t.secondary }]}>{row.count}</Text>
             <Icon name={row.expanded ? 'down' : 'chevron'} size={12} color={t.secondary} strong />
           </Pressable>;
-          if (row.kind === 'create') return <Pressable accessibilityRole="button"
-            accessibilityLabel={copy.newThread + ', ' + row.project.name} testID={'new-' + row.project.id}
-            onPress={() => setCreating(row.project)}
-            style={({ pressed }) => [s.nested, s.create, { backgroundColor: pressed ? t.tint : t.paper }]}>
-            <Icon name="add" size={15} strong />
-            <Text style={[s.createLabel, { color: t.ink }]}>{copy.newThread}</Text>
-          </Pressable>;
+          if (row.kind === 'create') {
+            const draft = drafts.get(projectDraftKey(host.id, row.project.id));
+            const busy = draft?.status === 'sending';
+            return <Pressable disabled={busy} accessibilityState={{ busy, disabled: busy }} accessibilityRole="button"
+              accessibilityLabel={[copy.newThread, row.project.name, draft && (busy ? copy.sending : copy.draft)].filter(Boolean).join(', ')} testID={'new-' + row.project.id}
+              onPress={() => navigation.navigate('Conversation', { host,
+                thread: { id: '', title: '', projectId: row.project.id, projectName: row.project.name } })}
+              style={({ pressed }) => [s.nested, s.create, { backgroundColor: pressed ? t.tint : t.paper }]}>
+              <Icon name={draft ? 'draft' : 'add'} size={15} strong />
+              <Text style={[s.createLabel, { color: t.ink }]}>{copy.newThread}</Text>
+              {draft && <Text numberOfLines={1} style={[shared.small, { color: t.secondary }]}>
+                {busy ? copy.sending : copy.draft}
+              </Text>}
+            </Pressable>;
+          }
           if (row.kind === 'empty') return <Text style={[s.empty, shared.meta, { color: t.secondary }]}>{copy.emptyProject}</Text>;
           const item = row.thread;
           const draft = host.canSend === false ? undefined : drafts.get(draftKey(host.id, item.id));
@@ -330,11 +336,6 @@ export function Threads({ navigation, route }: Page<'Threads'>) {
           </Pressable>;
         }} />
     </View>
-    {canCreate && creating && <NewConversation host={host} project={creating} close={() => setCreating(undefined)}
-      open={thread => {
-        setCreating(undefined);
-        navigation.navigate('Conversation', { host, thread });
-      }} />}
     {filtering && <Menu title={copy.filter} close={() => setFiltering(false)}>
       {(['all', 'needsYou', 'running'] as const).map(key =>
         <MenuItem key={key} label={copy[key]} selected={filter === key} testID={'filter-' + key}

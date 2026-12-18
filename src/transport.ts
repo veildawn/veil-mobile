@@ -14,6 +14,7 @@ export interface PairedHost {
   canCreate?: boolean;
   canManage?: boolean;
   canViewDetails?: boolean;
+  canViewMedia?: boolean;
 }
 
 export interface VeilThread {
@@ -91,6 +92,8 @@ export type ThreadAction = 'pin' | 'archive' | 'rename' | 'mode';
 export type Upload = { name: string; type: string; base64: string };
 
 interface LibraryTransport extends Partial<LiveTransport> {
+  messageMedia?(host: string, thread: string, item: string, path: string, id: string): Promise<string>;
+  releaseMedia?(id: string): Promise<void>;
   activityDetail?(host: string, thread: string, item: string): Promise<string>;
   startRelayPresence?(hosts: string[]): Promise<string>;
   nextRelayPresence?(subscription: string): Promise<Record<string, 'relay' | 'offline' | 'probe'>>;

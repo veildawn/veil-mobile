@@ -6,7 +6,8 @@ import { applyUpdate, readPage, type Timeline } from './timeline';
 import { supportsLive } from './transport';
 import { tooLong } from './message';
 import { useSession } from './session';
-import { draftKey, mergeById, refreshMessages, type DraftFile } from './state';
+import { submitMessage } from './submitMessage';
+import { draftKey, projectDraftKey, mergeById, refreshMessages, type DraftFile } from './state';
 import type { ModelRoute, PairedHost, VeilThread } from './transport';
 
 const delays = [350, 650, 1200, 2000, 3500];
@@ -17,19 +18,18 @@ export function newRequestId() {
     [Date.now().toString(36), Math.random().toString(36).slice(2), Math.random().toString(36).slice(2)].join('-');
 }
 
-export function useConversation(host: PairedHost, thread: VeilThread) {
+export function useConversation(host: PairedHost, thread: VeilThread, created: (thread: VeilThread) => void) {
   const { transport, dispatch, drafts, setHosts } = useSession();
   const [page, setPage] = useState<Timeline>({ messages: [] });
-  const [loading, setLoading] = useState<'refresh' | 'older' | null>('refresh');
+  const [loading, setLoading] = useState<'refresh' | 'older' | null>(thread.id ? 'refresh' : null);
   const [waiting, setWaiting] = useState(false);
   const [failed, setFailed] = useState(false);
   const [reload, setReload] = useState(0);
   const generation = useRef(0);
   const paginated = useRef(false);
   const submitted = useRef(false);
-  const key = draftKey(host.id, thread.id);
+  const key = thread.id ? draftKey(host.id, thread.id) : projectDraftKey(host.id, thread.projectId ?? '');
   const draft = drafts.get(key);
-  const [model, setModel] = useState<ModelRoute>();
   const sending = draft?.status === 'sending';
   const previous = useRef<Set<string> | undefined>(undefined);
   const resumedSend = useRef(sending);
@@ -39,7 +39,8 @@ export function useConversation(host: PairedHost, thread: VeilThread) {
   const live = supportsLive(transport);
   const lifecycle = page.thread?.lifecycle;
   const inactive = lifecycle ? lifecycle !== 'THREAD_LIFECYCLE_ACTIVE' : !!thread.lifecycle && thread.lifecycle !== 'active';
-  const canSend = !!transport && host.canSend !== false && !inactive;
+  const canSend = !!transport && host.canSend !== false && !inactive &&
+    (!!thread.id || !!(thread.projectId && host.canCreate && transport.createThread && transport.providers));
 
   useEffect(() => {
     const listener = AppState.addEventListener('change', value => setForeground(value === 'active'));
@@ -47,7 +48,7 @@ export function useConversation(host: PairedHost, thread: VeilThread) {
   }, []);
 
   useEffect(() => {
-    if (!live || !focused || !foreground) return;
+    if (!thread.id || !live || !focused || !foreground) return;
     const current = ++generation.current;
     setLoading('refresh');
     setFailed(false);
@@ -76,6 +77,16 @@ export function useConversation(host: PairedHost, thread: VeilThread) {
     setReload(n => n + 1);
   }
 
+  async function setModel({ instanceId, model, effort }: ModelRoute) {
+    if (!thread.id || !transport?.setThreadModel) throw new Error('Model selection unavailable');
+    await transport.setThreadModel(host.id, thread.id, instanceId, model, newRequestId(), effort ?? '');
+    // The Mac has accepted the change. Reopening the picker needn't wait for
+    // the next live snapshot, which remains authoritative for later changes.
+    const selection = { instanceId, model, options: { effort } };
+    setPage(old => old.thread?.id === thread.id ? { ...old, thread: { ...old.thread, selection } } : old);
+    refresh();
+  }
+
   // The draft lives above the navigation stack. A send may finish after leaving
   // the thread and even after reopening it. Only a successful send clears it.
   useEffect(() => {
@@ -88,7 +99,7 @@ export function useConversation(host: PairedHost, thread: VeilThread) {
   }, [sending, draft, page.messages, live]);
 
   useEffect(() => {
-    if (!transport || live) return;
+    if (!thread.id || !transport || live) return;
     const current = ++generation.current;
     let timer: ReturnType<typeof setTimeout> | undefined;
     let checks = 0;
@@ -158,37 +169,37 @@ export function useConversation(host: PairedHost, thread: VeilThread) {
     if (canSend) dispatch({ type: 'files', key, files });
   }
 
-  async function send() {
+  async function send(initial?: ModelRoute) {
     const files = draft?.files;
     const text = draft?.text.trim() ?? '';
     if (!transport || !canSend || sending || submitted.current || (!text && !files?.length) || tooLong(text)) return;
+    if (!thread.id && !initial) return;
     submitted.current = true;
     const requestId = draft?.requestId ?? newRequestId();
-    const chosen = draft?.requestId ? draft.route : model;
-    dispatch({ type: 'send', key, requestId, route: chosen });
+    const route = draft?.requestId ? draft.route : initial;
+    let sendingKey = key;
+    dispatch({ type: 'send', key, requestId, route });
     try {
-      if (files?.length || chosen?.effort) {
-        if ((files?.length && !host.canManage) || !transport.sendTurn) throw new Error('Attachments unavailable');
+      const uploads = await Promise.all((files ?? []).map(async ({ name, type, uri, size }) => {
         const { File } = await import('expo-file-system');
-        const uploads = await Promise.all((files ?? []).map(async ({ name, type, uri, size }) => {
-          const file = new File(uri);
-          if (file.size !== size) throw new Error('Attachment changed');
-          return { name, type, base64: await file.base64() };
-        }));
-        await transport.sendTurn(host.id, thread.id, text, requestId, chosen ? {
-          instanceId: chosen.instanceId, model: chosen.model, ...(chosen.effort ? { effort: chosen.effort } : {}),
-        } : {}, uploads);
-      } else if (chosen) {
-        if (!transport.sendWithModel) throw new Error('Model routing unavailable');
-        await transport.sendWithModel(host.id, thread.id, text, requestId, chosen.instanceId, chosen.model);
-      } else await transport.send(host.id, thread.id, text, requestId);
-      setModel(undefined);
-      dispatch({ type: 'sent', key, requestId });
+        const file = new File(uri);
+        if (file.size !== size) throw new Error('Attachment changed');
+        return { name, type, base64: await file.base64() };
+      }));
+      await submitMessage(transport, {
+        host, thread, text, requestId, route, files: uploads,
+        created: next => {
+          sendingKey = draftKey(host.id, next.id);
+          dispatch({ type: 'created', key, target: sendingKey, requestId });
+          created(next);
+        },
+      });
+      dispatch({ type: 'sent', key: sendingKey, requestId });
       if (live) return;
       previous.current = new Set(page.messages.map(item => item.id));
       refresh();
     } catch {
-      dispatch({ type: 'failed', key, requestId });
+      dispatch({ type: 'failed', key: sendingKey, requestId });
     } finally {
       submitted.current = false;
     }
@@ -200,7 +211,19 @@ export function useConversation(host: PairedHost, thread: VeilThread) {
     if (!transport?.activityDetail) throw new Error('Unavailable');
     return JSON.parse(await transport.activityDetail(host.id, thread.id, item));
   }, [transport, host.id, thread.id]);
-  const detailsAvailable = focused && foreground && !reconnecting && live && !!page.thread &&
-    host.canViewDetails && !!transport?.activityDetail;
-  return { ...page, readDetail: detailsAvailable ? readDetail : undefined, model: draft?.requestId ? draft.route : model, setModel, live, inactive, reconnecting, working, canSend, draft, edit, setFiles, send, sending, loading, waiting, failed, refresh, older };
+  const readMedia = useCallback((item: string, path: string) => {
+    if (!transport?.messageMedia || !transport.releaseMedia) throw new Error('Unavailable');
+    const id = newRequestId();
+    const uri = transport.messageMedia(host.id, thread.id, item, path, id);
+    return { uri, release: () => { void transport.releaseMedia?.(id).catch(() => {}); } };
+  }, [transport, host.id, thread.id]);
+  const active = focused && foreground && !reconnecting && live && page.thread?.id === thread.id;
+  const detailsAvailable = active && !!transport?.activityDetail;
+  const mediaAvailable = active && host.canViewMedia && transport?.messageMedia && transport.releaseMedia;
+  return { ...page,
+    readDetail: detailsAvailable && host.canViewDetails ? readDetail : undefined,
+    readThumbnail: detailsAvailable && (host.canViewDetails || host.canViewMedia) ? readDetail : undefined,
+    readMedia: mediaAvailable ? readMedia : undefined,
+    live, inactive, reconnecting, working,
+    canSend, draft, edit, setFiles, setModel, send, sending, loading, waiting, failed, refresh, older };
 }

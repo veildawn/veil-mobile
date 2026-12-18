@@ -1,31 +1,46 @@
 import * as Clipboard from 'expo-clipboard';
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
-  ActivityIndicator, Alert, FlatList, Image, Keyboard, KeyboardAvoidingView, Platform, Pressable,
+  ActivityIndicator, Alert, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable,
   StyleSheet, Text, View, type TextInputInstance,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
   Icon, IconButton, LoadingRows, Menu, NavBar, Notice, shared, target, ToolbarButton, useUI, type ToolbarMenuSection,
 } from './chrome';
-import { effortLabel } from './modelCatalog';
-import { ModelMenu, NewConversation } from './Models';
+import { choicesFor, composerModel, modelEffort, newThreadModel, selectRoute, supervised } from './modelCatalog';
+import { EffortOptions, OptionsOverlay, type ComposerPopup } from './ModelOptions';
+import { ModelMenu, useProviders, useQuota } from './Models';
 import { useSession } from './session';
 import { Composer } from './Composer';
-import { appendToDraft, quoteReply } from './message';
+import { addDraftQuote, appendToDraft, splitDraft } from './message';
 import { MessageBody } from './MessageBody';
 import type { Page } from './session';
 import { timelineRows, type TimelineRow } from './timeline';
 import { Glass } from './Glass';
-import { DetailReader } from './ActivityDetail';
+import { MediaReader } from './MessageMedia';
+import { DetailReader, ThumbnailReader } from './ActivityDetail';
 import { DisclosureProvider } from './Disclosure';
 import { ActivityStep, MessageExtras, transcriptLine } from './Activity';
 import { ThinkingOrb } from './ThinkingOrb';
 import { PermissionMenu, RenameThread } from './ThreadSettings';
-import type { ThreadAction } from './transport';
+import type { ModelRoute, ThreadAction } from './transport';
 import { newRequestId, useConversation } from './useConversation';
 
 const maintainPosition = { minIndexForVisible: 1 };
+
+// The popup uses the same keyboard-adjusted area as the conversation, including
+// the margins outside the reading column on tablets.
+function ConversationSurface({ children, overlay }: { children: ReactNode; overlay?: ReactNode }) {
+  return <KeyboardAvoidingView style={shared.flex} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <View style={shared.flex}>
+      <View style={shared.boundary} importantForAccessibility={overlay ? 'no-hide-descendants' : 'auto'}>
+        {children}
+      </View>
+      {overlay}
+    </View>
+  </KeyboardAvoidingView>;
+}
 
 function ConversationTitle({ title, mac, project, signal }: {
   title: string; mac: string; project?: string; signal?: 'live' | 'reconnecting';
@@ -53,31 +68,56 @@ function ConversationTitle({ title, mac, project, signal }: {
 export function Conversation({ navigation, route }: Page<'Conversation'>) {
   const { t, copy } = useUI();
   const { thread } = route.params;
-  const { transport, hosts } = useSession();
+  const { transport, hosts, lastModels } = useSession();
   const host = hosts.find(item => item.id === route.params.host.id) ?? route.params.host;
-  const chat = useConversation(host, thread);
+  const composing = !thread.id;
+  const chat = useConversation(host, thread, created => {
+    if (navigation.isFocused()) navigation.setParams({ thread: created });
+  });
   const { messages, loading, failed, canSend, sending, draft, edit } = chat;
   const fresh = !messages.length && !chat.olderCursor && canSend;
   const title = (chat.thread ? chat.thread.title : thread.title) || (fresh ? copy.newThread : copy.untitled);
   const rows = useMemo(() => timelineRows(messages), [messages]);
-  const [panel, setPanel] = useState<'permissions' | 'rename' | 'models' | 'new' | 'subagents' | 'changes' | 'files'>();
-  const selection = chat.thread?.selection;
-  const models = transport?.providers && selection?.instanceId;
-  const effort = chat.model ? chat.model.effort : selection?.options?.effort;
-  const modelName = chat.model ? copy.nextModel + ' ' + (chat.model.displayName || chat.model.model || copy.defaultModel)
-    : selection?.model || chat.thread?.driver || copy.model;
-  const modelLabel = effort ? modelName + ' · ' + effortLabel(effort, copy) : modelName;
+  const [panel, setPanel] = useState<'permissions' | 'rename' | 'models' | 'subagents' | 'changes' | 'files'>();
+  const models = canSend && !!transport?.providers && (composing || !!chat.thread?.selection?.instanceId);
+  const catalog = useProviders(host, models);
+  const [creationModel, setCreationModel] = useState<ModelRoute>();
+  const preferred = draft?.requestId ? draft.route : creationModel ?? lastModels.get(host.id);
+  const initial = useMemo(() => composing && catalog.providers
+    ? newThreadModel(catalog.providers, preferred) : undefined, [composing, catalog.providers, preferred]);
+  const selection = initial ? { ...initial, options: { effort: initial.effort } } : chat.thread?.selection;
+  const model = models && selection && composerModel(catalog.providers, selection, chat.thread?.driver || thread.driver, copy);
   const project = host.canCreate && host.canSend !== false && transport?.createThread && transport.providers && thread.projectId
     ? { id: thread.projectId, name: thread.projectName || copy.unknownProject } : undefined;
   const signal = chat.reconnecting ? 'reconnecting' : chat.live && chat.thread ? 'live' : undefined;
+  const canChangeModel = canSend && !draft?.requestId && (composing || (!!transport?.setThreadModel && !!chat.thread?.runtimeMode &&
+    !thread.delegated && chat.thread?.workMode === 'WORK_MODE_DIRECT'));
+  const provider = catalog.providers?.find(row => row.id === selection?.instanceId);
+  const entry = provider?.models?.find(row => selection?.model ? row.id === selection.model : row.isDefault);
+  const quota = useQuota(host, selection?.instanceId, catalog);
+  const effort = entry && modelEffort(entry, selection?.options?.effort);
+  const [changingEffort, setChangingEffort] = useState(false);
+  const [popup, setPopup] = useState<ComposerPopup>();
+  async function chooseModel(next: ModelRoute) {
+    if (!canChangeModel) return;
+    if (composing) setCreationModel(next);
+    else await chat.setModel(next);
+    lastModels.set(host.id, next);
+  }
+  async function changeEffort(value: string) {
+    if (!provider || !entry || changingEffort || value === effort || !entry.efforts?.includes(value)) return;
+    setChangingEffort(true);
+    try { await chooseModel(selectRoute(choicesFor(provider, [entry])[0]!, value)); }
+    catch { Alert.alert(copy.effort, copy.modelFailed); }
+    finally { setChangingEffort(false); }
+  }
   function openModels() {
     Keyboard.dismiss();
+    if (!provider) catalog.reload();
     setPanel('models');
   }
   const pending = chat.thread?.pendingRequests || chat.thread?.status === 'THREAD_STATUS_WAITING_APPROVAL' ||
     chat.thread?.status === 'THREAD_STATUS_WAITING_ANSWER';
-  const starting = fresh && !failed && !chat.reconnecting && !chat.working && !pending && !chat.waiting;
-  const [compact, setCompact] = useState(false);
   const details = useMemo(() => ({
     subagents: messages.filter(m => m.item?.toolCall?.subagent),
     changes: messages.filter(m => m.item?.fileChanges?.length),
@@ -124,10 +164,11 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
     edit(result);
     requestAnimationFrame(() => {
       input.current?.focus();
-      input.current?.setSelection(result.length, result.length);
+      const caret = splitDraft(result).body.length;
+      input.current?.setSelection(caret, caret);
     });
   }, [edit]);
-  const quote = useCallback((text: string) => insert(quoteReply(currentText.current, text)), [insert]);
+  const quote = useCallback((text: string) => insert(addDraftQuote(currentText.current, text)), [insert]);
   const reuse = useCallback((text: string) => insert(appendToDraft(currentText.current, text)), [insert]);
 
   function latest(animated = true) {
@@ -157,7 +198,8 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
   const copyLoaded = messages.length ? () => void copyText(messages.map(m => transcriptLine(m, copy)).join('\n\n')) : undefined;
 
   function createThread() {
-    if (project) setPanel('new');
+    if (project) navigation.push('Conversation', { host,
+      thread: { id: '', title: '', projectId: project.id, projectName: project.name } });
     else Alert.alert(copy.newChat, host.canCreate && !thread.projectId ? copy.chooseProject : copy.upgradeCreation);
   }
 
@@ -207,26 +249,34 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
     ] },
   ];
 
+  const options = popup?.kind === 'quota' ? quota?.details :
+    popup?.kind === 'effort' && canChangeModel && entry?.efforts && <EffortOptions levels={entry.efforts} value={effort}
+      choose={value => { setPopup(undefined); void changeEffort(value); }} />;
+  const overlay = popup && canSend && options && <OptionsOverlay anchor={popup.kind} bottom={popup.bottom + 6}
+    close={() => setPopup(undefined)}>{options}</OptionsOverlay>;
+
   return <SafeAreaView style={shared.flex}>
-    <KeyboardAvoidingView style={shared.boundary} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <ConversationSurface overlay={overlay}>
       <NavBar back={navigation.goBack}
         right={<ToolbarButton name="refresh" label={copy.refresh} testID="conversation-refresh"
-          busy={!!loading || saving} disabled={sending} onPress={chat.refresh}
-          trailing={{ name: 'more', label: copy.actions, testID: 'conversation-options', menu }} />}>
-        {starting ? <View style={shared.flex} /> :
-          <ConversationTitle title={title} mac={host.name} project={thread.projectName} signal={signal} />}
+          busy={composing ? !catalog.providers && canSend : !!loading || saving}
+          disabled={sending || (composing && !canSend)} onPress={composing ? catalog.reload : chat.refresh}
+          trailing={composing ? undefined : { name: 'more', label: copy.actions, testID: 'conversation-options', menu }} />}>
+        <ConversationTitle title={title} mac={host.name} project={thread.projectName} signal={signal} />
       </NavBar>
+      {composing && catalog.providers && !initial && <View style={s.inset}><Notice message={copy.noModels} retry={catalog.reload} /></View>}
       {failed && <View style={s.inset}><Notice message={copy.conversationFailed} retry={chat.refresh} /></View>}
       <View ref={viewportView} style={shared.flex} onLayout={({ nativeEvent }) => {
         viewport.current = nativeEvent.layout.height;
-        setCompact(viewport.current < 400);
         if (follow.current && messages.length) latest(false);
       }}>
         <DisclosureProvider anchor={anchorActivity}>
         <DetailReader.Provider value={chat.readDetail}>
+        <ThumbnailReader.Provider value={chat.readThumbnail}>
+        <MediaReader.Provider value={chat.readMedia}>
         <FlatList ref={list} data={rows} keyExtractor={message => message.id} style={shared.flex}
           keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
-          maintainVisibleContentPosition={maintainPosition} contentContainerStyle={[s.timeline, !rows.length && s.emptyTimeline]}
+          maintainVisibleContentPosition={maintainPosition} contentContainerStyle={s.timeline}
           onScrollBeginDrag={() => { disclosureLimit.current = null; gesture.current = true; follow.current = false; }}
           onMomentumScrollBegin={() => { gesture.current = true; follow.current = false; }}
           onScrollEndDrag={({ nativeEvent: e }) => {
@@ -261,16 +311,7 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
               <Text style={[shared.meta, { color: t.secondary }]}>{copy.older}</Text>
             </Pressable>}
           </View>}
-          ListEmptyComponent={failed || chat.olderCursor || chat.working || chat.reconnecting || pending || chat.waiting
-            ? undefined : loading ? <LoadingRows /> :
-            <View style={[shared.center, compact ? s.compact : s.empty]} testID="conversation-empty">
-              <Image source={require('../assets/illustrations/project.png')} style={compact ? s.smallFolder : s.folder}
-                resizeMode="contain" accessible={false} />
-              <Text accessibilityRole="header" numberOfLines={2} ellipsizeMode="middle"
-                style={[s.emptyTitle, compact && s.smallTitle, { color: t.ink }]}>
-                {starting ? thread.projectName?.trim() || title : copy.noMessages}
-              </Text>
-            </View>}
+          ListEmptyComponent={!composing && loading && !failed && !chat.olderCursor ? <LoadingRows /> : undefined}
           renderItem={({ item, index }) => <MessageBody message={item}
             interim={item.role === 'assistant' && !!rows[index + 1]?.activity && item.item?.turnId === rows[index + 1]?.item?.turnId}
             quote={canSend && !sending ? quote : undefined}
@@ -282,6 +323,8 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
             <ThinkingOrb />
             <Text accessibilityLiveRegion="polite" style={[shared.meta, { color: t.secondary }]}>{chat.live ? copy.working : copy.waitingReply}</Text>
           </View> : undefined} />
+        </MediaReader.Provider>
+        </ThumbnailReader.Provider>
         </DetailReader.Provider>
         </DisclosureProvider>
         {canSend && showLatest && !unread && !copied && <View style={s.jump}>
@@ -293,15 +336,21 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
           <Text style={[shared.meta, { color: t.actionInk }]} accessibilityLiveRegion="polite">{copy.copied}</Text>
         </View>}
       </View>
-      {canSend ? <Composer draft={draft} empty={fresh}
-        model={models ? { name: modelLabel, open: openModels } : undefined} input={input} onEdit={edit}
+      {canSend ? <Composer draft={draft} empty={fresh} autoFocus={composing} ready={!changingEffort && (!composing || !!initial)}
+        failure={composing ? copy.createFailed : copy.sendFailed}
+        model={model ? { ...model, open: openModels, quota, effort, levels: entry?.efforts, busy: changingEffort,
+          canChange: canChangeModel, detail: popup?.kind, show: setPopup } : undefined} input={input} onEdit={edit}
         setFiles={chat.setFiles} canAttach={!!host.canManage && !!transport?.sendTurn}
-        permissions={models && !thread.delegated && chat.thread?.workMode === 'WORK_MODE_DIRECT' ? {
+        permissions={composing ? { mode: supervised } : models && !thread.delegated && chat.thread?.workMode === 'WORK_MODE_DIRECT' ? {
           mode: chat.thread.runtimeMode,
           open: () => { Keyboard.dismiss(); setPanel('permissions'); },
         } : undefined}
         jumpToUnread={showLatest && unread ? () => latest() : undefined}
-        onSend={() => { latest(); void chat.send(); }} /> :
+        onSend={() => {
+          latest();
+          if (initial) lastModels.set(host.id, initial);
+          void chat.send(initial);
+        }} /> :
         <View style={[s.readOnly, { backgroundColor: t.paper }]}>
           <Icon name="read" size={16} color={t.secondary} />
           <Text style={[shared.meta, shared.flex, { color: t.secondary }]}>{host.canSend !== false && chat.inactive ? copy.closedNotice : copy.readOnly}</Text>
@@ -310,15 +359,10 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
           {copyLoaded && <IconButton name="copy" label={copy.copyThread} onPress={copyLoaded} size={18} />}
           <IconButton name="refresh" label={copy.refresh} onPress={chat.refresh} busy={!!loading} size={18} />
         </View>}
-    </KeyboardAvoidingView>
-    {panel === 'models' && selection && <ModelMenu host={host} threadId={thread.id} selection={selection} runtimeMode={chat.thread?.runtimeMode}
-      chosen={chat.model} canChange={canSend && !draft?.requestId && !!transport?.sendWithModel &&
-        !thread.delegated && chat.thread?.workMode === 'WORK_MODE_DIRECT'} choose={chat.setModel} close={() => setPanel(undefined)} />}
-    {panel === 'new' && project && <NewConversation host={host} project={project} close={() => setPanel(undefined)}
-      open={created => {
-        setPanel(undefined);
-        navigation.replace('Conversation', { host, thread: created });
-      }} />}
+    </ConversationSurface>
+    {panel === 'models' && selection && <ModelMenu catalog={catalog} selection={selection}
+      runtimeMode={composing ? supervised : chat.thread?.runtimeMode}
+      canChange={canChangeModel} choose={chooseModel} close={() => setPanel(undefined)} />}
     {panel === 'rename' && <RenameThread title={title} busy={saving} close={() => setPanel(undefined)}
       save={next => void manage('rename', next)} />}
     {panel === 'permissions' && selection && <PermissionMenu host={host} instance={selection.instanceId}
@@ -347,13 +391,6 @@ const s = StyleSheet.create({
   subtitle: { fontSize: 12, lineHeight: 16 },
   project: { maxWidth: '55%' },
   timeline: { paddingHorizontal: 24, paddingTop: 6, paddingBottom: 14 },
-  emptyTimeline: { flexGrow: 1, justifyContent: 'center' },
-  empty: { gap: 10, paddingHorizontal: 12 },
-  compact: { gap: 6 },
-  folder: { width: 123, height: 82 },
-  smallFolder: { width: 84, height: 56 },
-  emptyTitle: { fontSize: 21, lineHeight: 28, fontWeight: '600', letterSpacing: -0.4, textAlign: 'center' },
-  smallTitle: { fontSize: 18, lineHeight: 24 },
   inset: { paddingHorizontal: 16 },
   jump: { position: 'absolute', bottom: 5, alignSelf: 'center', borderRadius: target / 2, ...shared.shadow },
   toast: { position: 'absolute', bottom: 10, alignSelf: 'center', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20 },

@@ -1,14 +1,15 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import {
-  ActivityIndicator, FlatList, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View,
+  ActivityIndicator, FlatList, Image, Pressable, ScrollView, StyleSheet, Text, View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { FullImage } from './MessageMedia';
 import { IconButton, shared, useUI } from './chrome';
 import { CopyButton } from './MessageAction';
 import type { VeilMessage } from './transport';
 
 type Detail = { command?: string; text?: string; truncated?: boolean; imageJpeg?: string };
 type Reader = (item: string) => Promise<Detail>;
+export const ThumbnailReader = createContext<Reader | undefined>(undefined);
 export const DetailReader = createContext<Reader | undefined>(undefined);
 
 // Mount only under an open disclosure. Discard late reads on close, loss of
@@ -103,7 +104,10 @@ function ImagePreview({ message, read }: { message: VeilMessage; read: Reader })
   const [width, setWidth] = useState(36);
   const state = useDetail(read, message);
   if (!state.data) return <LoadState {...state} />;
-  if (!state.data.imageJpeg) return <Text style={[shared.small, { color: t.secondary }]}>{copy.missingImage}</Text>;
+  if (!state.data.imageJpeg) return <View style={s.thumb}>
+    <IconButton name="retry" label={copy.retry} color={t.secondary} size={17} onPress={state.retry} />
+    <Text style={[shared.small, { color: t.secondary }]}>{copy.missingImage}</Text>
+  </View>;
   const source = { uri: 'data:image/jpeg;base64,' + state.data.imageJpeg };
   return <>
     <Pressable accessibilityRole="imagebutton" accessibilityLabel={copy.image} onPress={() => setFull(true)}
@@ -113,14 +117,7 @@ function ImagePreview({ message, read }: { message: VeilMessage; read: Reader })
           if (source.height > 0) setWidth(Math.min(128, Math.max(36, Math.round(78 * source.width / source.height))));
         }} />
     </Pressable>
-    {full && <Modal visible animationType="fade" onRequestClose={() => setFull(false)}>
-      <SafeAreaView style={[shared.flex, { backgroundColor: t.canvas }]} onAccessibilityEscape={() => setFull(false)}>
-        <View style={s.close}><IconButton name="close" label={copy.close} onPress={() => setFull(false)} /></View>
-        <ScrollView maximumZoomScale={5} minimumZoomScale={1} centerContent contentContainerStyle={s.zoom}>
-          <Image source={source} style={shared.flex} resizeMode="contain" accessibilityLabel={copy.image} />
-        </ScrollView>
-      </SafeAreaView>
-    </Modal>}
+    {full && <FullImage item={message.id} thumbnail={source.uri} close={() => setFull(false)} />}
   </>;
 }
 
@@ -133,8 +130,8 @@ export function CommandDetail({ message }: { message: VeilMessage }) {
 
 export function ViewedImages({ messages }: { messages: VeilMessage[] }) {
   const { copy, t } = useUI();
-  const read = useContext(DetailReader);
-  if (!read) return <Text style={[shared.small, { color: t.secondary }]}>{copy.allowDetails}</Text>;
+  const read = useContext(ThumbnailReader);
+  if (!read) return <Text style={[shared.small, { color: t.secondary }]}>{copy.allowMedia}</Text>;
   return <FlatList horizontal data={messages} keyExtractor={item => item.id} showsHorizontalScrollIndicator={false}
     style={{ flexGrow: 0 }} contentContainerStyle={s.images} initialNumToRender={5} maxToRenderPerBatch={4} windowSize={3}
     renderItem={({ item }) => <ImagePreview read={read} message={item} />} />;
@@ -153,6 +150,4 @@ const s = StyleSheet.create({
   images: { alignItems: 'center', gap: 6, minHeight: 78 },
   thumb: { minWidth: 44, height: 78, alignItems: 'center' },
   picture: { height: 78, borderRadius: 7 },
-  close: { alignSelf: 'flex-end', marginHorizontal: 12 },
-  zoom: { width: '100%', height: '100%' },
 });

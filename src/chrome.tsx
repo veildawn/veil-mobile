@@ -53,6 +53,7 @@ const symbols = {
   agent: ['cpu', 'smart_toy'],
   model: ['square.3.layers.3d', 'layers'],
   running: ['play.circle', 'play_circle'],
+  pause: ['pause.circle', 'pause_circle'],
   pair: ['macbook.and.iphone', 'devices'],
   photo: ['photo.on.rectangle', 'photo_library'],
   camera: ['camera', 'photo_camera'],
@@ -362,7 +363,7 @@ export function Menu({ title, subtitle, close, children, footer, expandable, bus
     <SafeAreaProvider>
       <SafeAreaView style={s.overlay} accessibilityViewIsModal onAccessibilityEscape={close}>
         <Pressable style={StyleSheet.absoluteFill} onPress={close} accessible={false} />
-        <Glass radius={26} style={s.menu} color={t.surface} material="menu">
+        <Glass radius={26} style={[s.menu, virtualized && { height: "80%" }]} color={t.surface} material="menu">
           {content(close)}
         </Glass>
       </SafeAreaView>

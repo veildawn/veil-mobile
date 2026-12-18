@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { appendToDraft, diffLines, insertCode, markdown, quoteReply, safeLink, tooLong } from '../src/message.ts';
+import {
+  addDraftQuote, appendToDraft, diffLines, insertCode, markdown, promptBlocks, quoteReply, quoteText, safeLink,
+  splitDraft, tooLong,
+} from '../src/message.ts';
 import { initialHost, refreshMessages } from '../src/state.ts';
 import type { ConversationPage, VeilMessage } from '../src/transport.ts';
 
@@ -26,6 +29,32 @@ test('refresh keeps a contiguous older page and updates edited replies without d
 test('quoting preserves an existing draft and sets a fresh line for the answer', () => {
   assert.equal(quoteReply('draft', 'a\r\n\nb'), 'draft\n\n> a\n> \n> b\n\n');
   assert.equal(quoteReply('', '你好'), '> 你好\n\n');
+});
+
+test('quote previews leave the reply editable and retain the original Markdown for sending', () => {
+  const draft = addDraftQuote(addDraftQuote('  我的草稿', '你好\r\n\nworld'), '第二条');
+  const { quotes, body } = splitDraft(draft);
+  assert.deepEqual(quotes.map(quoteText), ['你好\n\nworld', '第二条']);
+  assert.equal(body, '  我的草稿');
+  assert.equal(quotes.join('') + body, draft);
+  assert.equal(quotes[1] + body, '> 第二条\n\n  我的草稿');
+  assert.equal(splitDraft('> still typing\n').body, '> still typing\n');
+  assert.equal(splitDraft('> quoted\r\n\r\nreply').body, 'reply');
+  assert.deepEqual(promptBlocks(draft.trim()), [
+    { quoted: true, text: '你好\n\nworld' },
+    { quoted: true, text: '第二条' },
+    { quoted: false, text: body },
+  ]);
+});
+
+test('sent prompts style stand-alone and embedded quotes without formatting other text or fenced code', () => {
+  const code = '```sh\n> file\n```';
+  assert.deepEqual(promptBlocks(code), [{ quoted: false, text: code }]);
+  assert.deepEqual(promptBlocks('> hello'), [{ quoted: true, text: 'hello' }]);
+  assert.deepEqual(promptBlocks(quoteReply('**plain**', 'a\nb') + code + '\n\n> end'), [
+    { quoted: false, text: '**plain**' }, { quoted: true, text: 'a\nb' },
+    { quoted: false, text: code }, { quoted: true, text: 'end' },
+  ]);
 });
 
 test('insert a code fence at the caret or wrap a selection, preserving embedded fences', () => {

@@ -145,7 +145,7 @@ export function ActivityStep({ message }: { message: VeilMessage }) {
   const { t, copy } = useUI();
   const [icon, label] = descriptor(message, copy);
   const detail = details(message, copy);
-  const inline = !!detail && detail.length <= 36 && !detail.includes('\n') && message.item?.kind !== 'ITEM_KIND_REASONING';
+  const inline = !!detail && detail.length <= 36 && !detail.includes('\n');
   return <View style={s.step}>
     <View style={shared.bar}>
       <Icon name={icon} size={16} color={t.secondary} />
@@ -201,7 +201,8 @@ export function Activity({ messages, nested = false }: { messages: VeilMessage[]
   const image = isImageView(message);
   const command = item?.kind === 'ITEM_KIND_COMMAND';
   const running = item?.status === 'ITEM_STATUS_IN_PROGRESS';
-  const thinking = running && item?.kind === 'ITEM_KIND_REASONING';
+  const reasoning = item?.kind === 'ITEM_KIND_REASONING';
+  const thinking = running && reasoning;
   const changes = messages.flatMap(m => m.item?.status === 'ITEM_STATUS_COMPLETED' ? m.item.fileChanges ?? [] : []);
   const grouped = command && messages.length > 1;
   const label = activityLabel(message, messages.length, copy);
@@ -226,6 +227,10 @@ export function Activity({ messages, nested = false }: { messages: VeilMessage[]
       {grouped ? messages.map(m => <Activity key={m.id} messages={[m]} nested />) :
         command ? <CommandDetail message={message} /> :
         showImages ? <ViewedImages messages={messages} /> :
+        reasoning ? <>
+          {!!message.text && <Text selectable style={[shared.meta, { color: t.secondary }]}>{message.text}</Text>}
+          <MessageExtras message={message} />
+        </> :
         messages.map(m => <ActivityStep key={m.id} message={m} />)}
     </View>}
   </View>;

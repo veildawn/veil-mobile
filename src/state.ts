@@ -35,8 +35,13 @@ export function draftKey(hostId: string, threadId: string) {
   return JSON.stringify([hostId, threadId]);
 }
 
+export function projectDraftKey(hostId: string, projectId: string) {
+  return JSON.stringify([hostId, 'new', projectId]);
+}
+
 type Action =
   | { type: 'forget'; hostId: string }
+  | { type: 'created'; key: string; target: string; requestId: string }
   | { type: 'files'; key: string; files: DraftFile[] }
   | { type: 'edit'; key: string; text: string }
   | { type: 'send' | 'failed' | 'sent'; route?: ModelRoute; key: string; requestId: string };
@@ -49,7 +54,12 @@ export function updateDrafts(current: Drafts, action: Action): Drafts {
   const draft = current.get(key);
   if ((action.type === 'sent' || action.type === 'failed') && draft?.requestId !== action.requestId) return current;
   const next = new Map(current);
-  if (action.type === 'files') {
+  if (action.type === 'created') {
+    if (draft?.requestId !== action.requestId || draft.status !== 'sending') return current;
+    next.delete(key);
+    // Only retries of the creation command need its original model.
+    next.set(action.target, { ...draft, route: undefined });
+  } else if (action.type === 'files') {
     if (draft?.status === 'sending' || !validFiles(action.files)) return current;
     if (!action.files.length && !draft?.text) next.delete(key);
     else next.set(key, { text: draft?.text ?? '', files: action.files, status: 'editing' });

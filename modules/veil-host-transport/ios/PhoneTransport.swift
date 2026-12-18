@@ -317,9 +317,54 @@ actor PhoneTransport {
         return PhonePage(response: reply, messages: messages, olderCursor: cursor.map(String.init))
     }
 
+    // Keep media out of JS memory. A mounted preview owns a private temporary
+    // file. Releasing it also cancels subsequent chunks of a pending download.
+    private var mediaFiles: [String: URL] = [:]
+
+    func releaseMedia(_ id: String) {
+        if let url = mediaFiles.removeValue(forKey: id) { try? FileManager.default.removeItem(at: url) }
+    }
+
+    func messageMedia(hostID: String, threadID: String, itemID: String, path: String, id: String) async throws -> String {
+        let host = try storedHost(hostID)
+        let ext = path.isEmpty ? "img" : (path as NSString).pathExtension.lowercased()
+        guard host.grant.permits(threadID), host.grant.canViewMedia, !itemID.isEmpty, !id.isEmpty,
+              mediaFiles[id] == nil, (1...8).contains(ext.count), ext.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) })
+        else { throw PhoneLinkError.denied }
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
+        try Data().write(to: file, options: [.withoutOverwriting, .completeFileProtection])
+        mediaFiles[id] = file
+        do {
+            let handle = try FileHandle(forWritingTo: file)
+            defer { try? handle.close() }
+            var request = VPItemBodyRequest.with {
+                $0.mobileThreadID = threadID
+                $0.itemID = itemID
+                if path.isEmpty { $0.mobileOriginalImage = true }
+                else { $0.mobileMediaDigest = Data(SHA256.hash(data: Data(path.utf8))) }
+            }
+            var size: UInt64 = 0
+            repeat {
+                let result: VPItemBodyResponse = try await call(host, VPOperation.itemBody.rawValue, request: request, media: true)
+                guard mediaFiles[id] == file, try storedHost(hostID).grant == host.grant,
+                      result.mediaSize <= 128 << 20, size == 0 || size == result.mediaSize,
+                      request.mobileMediaOffset < result.mediaSize,
+                      result.mediaChunk.count == min(4 << 20, Int(result.mediaSize - request.mobileMediaOffset))
+                else { throw PhoneLinkError.denied }
+                size = result.mediaSize
+                try handle.write(contentsOf: result.mediaChunk)
+                request.mobileMediaOffset += UInt64(result.mediaChunk.count)
+            } while request.mobileMediaOffset < size
+            return file.absoluteString
+        } catch {
+            releaseMedia(id)
+            throw error
+        }
+    }
+
     func activityDetail(hostID: String, threadID: String, itemID: String) async throws -> VPItemBodyResponse {
         let host = try storedHost(hostID)
-        guard host.grant.permits(threadID), host.grant.canViewDetails, !itemID.isEmpty else { throw PhoneLinkError.denied }
+        guard host.grant.permits(threadID), host.grant.canViewDetails || host.grant.canViewMedia, !itemID.isEmpty else { throw PhoneLinkError.denied }
         let result: VPItemBodyResponse = try await call(host, VPOperation.itemBody.rawValue, request: VPItemBodyRequest.with {
             $0.itemID = itemID
             $0.mobileThreadID = threadID
@@ -446,6 +491,7 @@ actor PhoneTransport {
               hello.kind == .host, hello.schemaFingerprint == VPProtocol.schemaFingerprint else { throw PhoneLinkError.incompatible }
         try Task.checkCancellation()
         let grant = try host.grant.changingAccess(to: hello.mobileAccess).allowingDetails(hello.mobileViewDetails)
+            .allowingMedia(hello.mobileViewMedia)
         var hosts = try storedHosts()
         guard let i = hostIndex[host.id],
               hosts[i].grant == host.grant || hosts[i].grant == grant else { throw PhoneLinkError.disconnected }
@@ -776,18 +822,20 @@ actor PhoneTransport {
     }
 
     private func call<Request: Message, Response: Message>(
-        _ host: PhoneHost, _ operation: String, request: Request, command: String = "", manage: Bool = false
+        _ host: PhoneHost, _ operation: String, request: Request, command: String = "", manage: Bool = false, media: Bool = false
     ) async throws -> Response {
         guard !pairInProgress else { throw PhoneLinkError.unavailable }
         let connection = try await connected(id: host.id, addresses: host.addresses, relay: host.relay, alpn: MobilePairingWire.messagingALPN)
         defer { Self.close(connection); release(host.relay, reuse: true) }
         let payload = try request.serializedData()
-        let result: Response = try await Self.withConnection(connection, timeout: .seconds(payload.count > 65_536 ? 90 : 16)) {
+        let result: Response = try await Self.withConnection(connection, timeout: .seconds(media || payload.count > 65_536 ? 90 : 16)) {
             let stream = try await connection.openBi()
             let sender = stream.send()
             let receiver = stream.recv()
             let grant = try await self.hello(sender, receiver, host: host)
-            if operation == VPOperation.itemBody.rawValue && !grant.canViewDetails { throw PhoneLinkError.denied }
+            if operation == VPOperation.itemBody.rawValue {
+                guard media ? grant.canViewMedia : (grant.canViewDetails || grant.canViewMedia) else { throw PhoneLinkError.denied }
+            }
             if manage && !grant.canManage { throw PhoneLinkError.denied }
             if !grant.canSend && (operation == VPOperation.turnSend.rawValue || operation == VPOperation.threadSetSelection.rawValue) {
                 throw PhoneLinkError.denied

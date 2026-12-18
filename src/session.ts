@@ -1,7 +1,7 @@
 import { createContext, useContext, type Dispatch, type SetStateAction } from 'react';
 import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import type { Drafts, updateDrafts } from './state';
-import type { PairedHost, VeilHostTransport, VeilThread } from './transport';
+import type { ModelRoute, PairedHost, VeilHostTransport, VeilThread } from './transport';
 
 export type Routes = {
   Hosts: undefined;
@@ -15,6 +15,7 @@ type Session = {
   hosts: PairedHost[];
   setHosts: Dispatch<SetStateAction<PairedHost[]>>;
   transport: VeilHostTransport | null;
+  lastModels: Map<string, ModelRoute>;
   drafts: Drafts;
   dispatch: Dispatch<Parameters<typeof updateDrafts>[1]>;
 };

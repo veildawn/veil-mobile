@@ -21,6 +21,47 @@ export function quoteReply(draft: string, text: string) {
   return appendToDraft(draft, quote) + '\n\n';
 }
 
+// Only fold completed quotes at the start of a draft. Keep the exact Markdown
+// for sending, including line breaks, and leave an unfinished quote editable.
+export function splitDraft(text: string) {
+  const quotes: string[] = [];
+  const block = /(?:> [^\r\n]*\r?\n)+\r?\n/y;
+  let offset = 0;
+  while (block.test(text)) {
+    quotes.push(text.slice(offset, block.lastIndex));
+    offset = block.lastIndex;
+  }
+  return { quotes, body: text.slice(offset) };
+}
+
+export function addDraftQuote(draft: string, text: string) {
+  const { quotes, body } = splitDraft(draft);
+  return quotes.join('') + quoteReply('', text) + body;
+}
+
+export function quoteText(raw: string) {
+  return raw.replace(/^> /gm, '').trimEnd();
+}
+
+// Preserve literal prompts (including code fences) around top-level quotes.
+export function promptBlocks(text: string) {
+  const blocks: { quoted: boolean; text: string }[] = [];
+  if (!/^> /m.test(text)) return [{ quoted: false, text }];
+  let plain = '';
+  for (const token of markdown(text)) {
+    if (token.type === 'blockquote' && token.raw.startsWith('> ')) {
+      if (plain.trim()) blocks.push({ quoted: false, text: plain.replace(/^\n+|\n+$/g, '') });
+      blocks.push({ quoted: true, text: quoteText(token.raw) });
+      plain = '';
+    } else {
+      plain += token.raw;
+    }
+  }
+  if (!blocks.length) return [{ quoted: false, text }];
+  if (plain.trim()) blocks.push({ quoted: false, text: plain.replace(/^\n+/, '') });
+  return blocks;
+}
+
 export function insertCode(draft: string, start: number, end: number) {
   const before = draft.slice(0, start);
   const after = draft.slice(end);
@@ -32,7 +73,7 @@ export function insertCode(draft: string, start: number, end: number) {
 }
 
 export function markdown(text: string): Token[] {
-  // Render only text and local UI. Never inject HTML or load remote images.
+  // Tokenize without injecting HTML. The renderer handles media separately.
   if (text.length <= 100_000) {
     try { return lexer(text); } catch { /* incomplete or deeply nested markdown */ }
   }

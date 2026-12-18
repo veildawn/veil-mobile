@@ -4,7 +4,7 @@ import SwiftProtobuf
 
 private func hostInfo(_ host: PhoneHost) -> [String: Any] {
     ["id": host.id, "name": host.name, "canSend": host.grant.canSend, "canCreate": host.grant.canCreate, "canManage": host.grant.canManage,
-     "canViewDetails": host.grant.canViewDetails, "model": host.model ?? "",
+     "canViewDetails": host.grant.canViewDetails, "canViewMedia": host.grant.canViewMedia, "model": host.model ?? "",
      "mode": host.relay == nil ? "direct" : host.addresses.isEmpty ? "relay" : "automatic",
      "address": host.relay?.url ?? host.addresses.first ?? ""]
 }
@@ -144,6 +144,12 @@ public final class VeilHostTransportModule: Module {
 
         // ProtoJSON is only the local Swift-to-JS representation. The wire
         // remains the desktop binary VP protocol, including 64-bit ordinals.
+        AsyncFunction("messageMedia") { (host: String, thread: String, item: String, path: String, id: String) async throws -> String in
+            try await link.messageMedia(hostID: host, threadID: thread, itemID: item, path: path, id: id)
+        }
+        AsyncFunction("releaseMedia") { (id: String) async in
+            await link.releaseMedia(id)
+        }
         AsyncFunction("activityDetail") { (hostID: String, threadID: String, itemID: String) async throws -> String in
             try await link.activityDetail(hostID: hostID, threadID: threadID, itemID: itemID).jsonString()
         }

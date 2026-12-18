@@ -14,7 +14,7 @@ import { hostTransport } from './native-transport';
 import { SessionContext, type Routes } from './session';
 import { type Drafts, updateDrafts } from './state';
 import { theme } from './theme';
-import type { PairedHost, VeilHostTransport } from './transport';
+import type { ModelRoute, PairedHost, VeilHostTransport } from './transport';
 
 const Stack = createNativeStackNavigator<Routes>();
 
@@ -29,7 +29,9 @@ export function VeilMobile({ transport }: { transport: VeilHostTransport | null 
   const appearance = useMemo(() => ({ t, copy }), [t, copy]);
   const [hosts, setHosts] = useState<PairedHost[]>([]);
   const [drafts, dispatch] = useReducer(updateDrafts, new Map() as Drafts);
-  const session = useMemo(() => ({ hosts, setHosts, transport, drafts, dispatch }), [hosts, transport, drafts]);
+  const [lastModels] = useState(() => new Map<string, ModelRoute>());
+  const session = useMemo(() => ({ hosts, setHosts, transport, drafts, dispatch, lastModels }),
+    [hosts, transport, drafts, lastModels]);
   const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
   const navTheme = useMemo(() => ({
     ...base, colors: { ...base.colors, background: t.canvas, card: t.canvas, text: t.ink, primary: t.accent },

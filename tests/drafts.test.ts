@@ -32,7 +32,7 @@ test('forgetting a Mac removes its drafts even if a send later fails', () => {
   assert.equal(updateDrafts(forgotten, { type: 'failed', key, requestId: 'request' }), forgotten);
 });
 
-test('an unconfirmed send retains its single-turn model for an idempotent retry', () => {
+test('a failed creation retains its model for an idempotent retry', () => {
   const route = { instanceId: 'example', model: 'sample' };
   const queued = updateDrafts(initial, { type: 'send', key, requestId: 'one', route });
   const failed = updateDrafts(queued, { type: 'failed', key, requestId: 'one' });

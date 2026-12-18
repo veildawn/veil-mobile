@@ -24,11 +24,11 @@ export function useDisclosure() {
     if (!reduced) LayoutAnimation.configureNext(LayoutAnimation.create(190, 'easeInEaseOut', 'opacity'));
     setOpen(previous => !previous);
   }
-  return { open, toggle, reveal: () => setOpen(true) };
+  return { open, toggle };
 }
 
-export function DisclosureArrow({ open, color, inline = false }: {
-  open: boolean; color: string; inline?: boolean;
+export function DisclosureArrow({ open, color }: {
+  open: boolean; color: string;
 }) {
   const { reduced } = useContext(Motion);
   const phase = useRef(new Animated.Value(open ? 1 : 0)).current;
@@ -40,8 +40,8 @@ export function DisclosureArrow({ open, color, inline = false }: {
     animation.start();
     return () => animation.stop();
   }, [open, reduced, phase]);
-  const rotate = phase.interpolate({ inputRange: [0, 1], outputRange: inline ? ['90deg', '270deg'] : ['0deg', '90deg'] });
+  const rotate = phase.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '90deg'] });
   return <Animated.View pointerEvents="none" style={{ transform: [{ rotate }] }}>
-    <Icon name="chevron" size={inline ? 12 : 11} color={color} />
+    <Icon name="chevron" size={11} color={color} />
   </Animated.View>;
 }
