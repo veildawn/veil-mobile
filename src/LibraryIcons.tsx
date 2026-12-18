@@ -1,8 +1,7 @@
 import { Image, View, useColorScheme, type ImageSourcePropType } from 'react-native';
 import { Icon, shared, useUI } from './chrome';
 import { modelIcon } from './projects';
-import type { Copy } from './copy';
-import type { PairedHost } from './transport';
+import type { HostStatus, PairedHost } from './transport';
 
 const computers = {
   pro: require('../assets/devices/macbook-pro.png'),
@@ -15,24 +14,22 @@ const computers = {
 const badges = {
   direct: require('../assets/devices/direct.png'),
   relay: require('../assets/devices/relay.png'),
-  automatic: require('../assets/devices/automatic.png'),
 };
 
-export function hostDetail(host: PairedHost, copy: Copy) {
-  const path = host.lastPath ? copy.latestRoute + ' · ' + copy[host.lastPath] : host.mode && copy[host.mode];
-  const permission = host.canSend === false ? copy.readAccess : host.canManage ? copy.manageAccess : host.canCreate ? copy.createAccess : copy.pairedMac;
-  return [path, permission].filter(Boolean).join(' · ');
-}
-
-export function Computer({ host, size = 42 }: { host: PairedHost; size?: number }) {
+export function Computer({ host, status, size = 42 }: { host: PairedHost; status: HostStatus; size?: number }) {
+  const { t } = useUI();
   const model = modelIcon(host);
-  const route = host.lastPath || host.mode;
   const badge = Math.round(size * 0.4);
   return <View style={[shared.center, { width: size, height: size }]} aria-hidden>
     {model === 'unknown' ? <Icon name="mac" size={size * 0.75} /> :
       <Image source={computers[model]} style={{ width: size * 1.12, height: size * 1.12 }} />}
-    {route && <Image source={badges[route]} style={{ position: 'absolute', width: badge, height: badge,
-      bottom: 0, right: -3, borderRadius: badge / 2 }} />}
+    {status !== 'unknown' && <View style={[shared.center, { position: 'absolute', width: badge, height: badge,
+      bottom: 0, right: -3, borderRadius: badge / 2, backgroundColor: t.canvas }]}>
+      {status === 'direct' || status === 'relay'
+        ? <Image source={badges[status]} style={{ width: badge, height: badge, borderRadius: badge / 2 }} />
+        : <Icon name={status === 'offline' ? 'offline' : status === 'online' ? 'complete' : 'recent'}
+            color={status === 'online' ? t.addition : t.secondary} size={badge} />}
+    </View>}
   </View>;
 }
 

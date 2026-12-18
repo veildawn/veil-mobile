@@ -234,6 +234,11 @@ private struct EphemeralPhoneVault: PhoneVault {
         let paired = try await requested
         try require(paired.relay == nil && paired.addresses == invite.addresses, "direct ignores invitation relay")
         try require(paired.grant.threadID == permitted && paired.grant.canSend, "persisted exact approval")
+        let presence = await phone.startHostStatus(hostID: paired.id)
+        try require(await phone.nextHostStatus(presence) == "direct", "live direct path")
+        let cancelled = await phone.startHostStatus(hostID: paired.id)
+        await phone.endThread(cancelled)
+        try require(await phone.nextHostStatus(cancelled) == "offline", "cancelled status")
         let threads = try await phone.threads(hostID: paired.id)
         try require(threads.map(\.id) == [permitted], "limited thread list")
         try await probe(invite, key: key, op: .threadPage, payload: VPThreadPageRequest.with {
@@ -296,7 +301,9 @@ private struct EphemeralPhoneVault: PhoneVault {
         try await probe(invite, key: key, op: .itemBody, payload: body.serializedData())
         let previous = try await phone.subscribe(hostID: paired.id, threadID: permitted)
         _ = try await phone.nextUpdate(previous)
+        async let disconnected = phone.nextHostStatus(presence)
         try await change(.readOnly)
+        try require(await disconnected == "offline", "live disconnect")
         func requireClosed(_ id: String) async throws {
             for _ in 0..<10 {
                 do { _ = try await phone.nextUpdate(id) }
@@ -379,7 +386,9 @@ private struct EphemeralPhoneVault: PhoneVault {
         let _: VPEmpty = try await local.call(.mobileRemoteStop)
         let stopped = try await status()
         try require(!stopped.running, "local stop")
-        print("Passed: opt-in, fingerprint and approval, denied/reused code, one-thread access, denied admin/other thread, idempotent text/reply, activity details and revocation, management, mode, attachment retry, read-only, revoke and stop.")
+        let offline = await phone.startHostStatus(hostID: paired.id)
+        try require(await phone.nextHostStatus(offline) == "offline", "stopped Mac with a previous direct path")
+        print("Passed: live route, cancellation, disconnect, offline, opt-in, fingerprint and approval, denied/reused code, one-thread access, denied admin/other thread, idempotent text/reply, activity details and revocation, management, mode, attachment retry, read-only, revoke and stop.")
     }
 
     private static func probe(_ invite: MobilePairingWire.Invite, key: Data, op: VPOperation, payload: Data) async throws {

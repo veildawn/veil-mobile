@@ -32,6 +32,7 @@ const symbols = {
   retry: ['arrow.clockwise', 'refresh'],
   mac: ['laptopcomputer', 'laptop_mac'],
   relay: ['globe', 'language'],
+  offline: ['minus.circle.fill', 'do_not_disturb_on'],
   folder: ['folder', 'folder'],
   recent: ['clock', 'schedule'],
   folderOpen: ['folder.fill', 'folder_open'],
@@ -334,9 +335,9 @@ const SwiftSheet = Platform.OS === 'ios' && requireOptionalNativeModule('ExpoUI'
   ? (require('./SwiftSheet') as typeof import('./SwiftSheet')).SwiftSheet : null;
 const MenuAction = createContext((action: () => void) => action());
 
-export function Menu({ title, subtitle, close, children, footer, expandable, busy, large, header }: {
+export function Menu({ title, subtitle, close, children, footer, expandable, busy, large, header, virtualized }: {
   title: string; subtitle?: string; close: () => void; children: ReactNode; footer?: ReactNode; header?: ReactNode;
-  expandable?: boolean; busy?: boolean; large?: boolean;
+  expandable?: boolean; busy?: boolean; large?: boolean; virtualized?: boolean;
 }) {
   const { t, copy } = useUI();
   function content(dismiss: () => void) {
@@ -349,8 +350,8 @@ export function Menu({ title, subtitle, close, children, footer, expandable, bus
         </View>
         <ToolbarButton name="close" label={copy.close} disabled={busy} onPress={dismiss} />
       </View>}
-      <ScrollView style={SwiftSheet && !expandable ? { flexGrow: 0 } : undefined}
-        automaticallyAdjustKeyboardInsets bounces={false} keyboardShouldPersistTaps="handled">{children}</ScrollView>
+      {virtualized ? children : <ScrollView style={SwiftSheet && !expandable ? { flexGrow: 0 } : undefined}
+        automaticallyAdjustKeyboardInsets bounces={false} keyboardShouldPersistTaps="handled">{children}</ScrollView>}
       {footer}
     </>;
   }

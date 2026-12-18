@@ -4,7 +4,7 @@ import SwiftProtobuf
 
 private func hostInfo(_ host: PhoneHost) -> [String: Any] {
     ["id": host.id, "name": host.name, "canSend": host.grant.canSend, "canCreate": host.grant.canCreate, "canManage": host.grant.canManage,
-     "canViewDetails": host.grant.canViewDetails, "model": host.model ?? "", "lastPath": host.lastPath ?? "",
+     "canViewDetails": host.grant.canViewDetails, "model": host.model ?? "",
      "mode": host.relay == nil ? "direct" : host.addresses.isEmpty ? "relay" : "automatic",
      "address": host.relay?.url ?? host.addresses.first ?? ""]
 }
@@ -149,6 +149,18 @@ public final class VeilHostTransportModule: Module {
         }
         AsyncFunction("threadPage") { (hostID: String, threadID: String, before: String?) async throws -> String in
             try await link.conversation(hostID: hostID, threadID: threadID, before: before).response.jsonString()
+        }
+        AsyncFunction("startRelayPresence") { (ids: [String]) async throws -> String in
+            try await link.startRelayPresence(ids)
+        }
+        AsyncFunction("nextRelayPresence") { (id: String) async -> [String: String] in
+            await link.nextRelayPresence(id)
+        }
+        AsyncFunction("startHostStatus") { (hostID: String) async -> String in
+            await link.startHostStatus(hostID: hostID)
+        }
+        AsyncFunction("nextHostStatus") { (id: String) async -> String in
+            await link.nextHostStatus(id)
         }
         AsyncFunction("subscribeAccess") { (hostID: String) async throws -> String in
             try await link.subscribe(hostID: hostID)

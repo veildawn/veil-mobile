@@ -14,7 +14,7 @@ On first launch or when adding a Mac, open **Settings → Host → Phone Access*
 - Entering an HTTPS address pins the relay to that origin. A mismatch stops pairing. Keep the relay registration code on the Mac.
 - Open **… → Connection settings** next to a Mac to review the address. Changes require a new pairing code from that Mac.
 
-The device icon shows the Mac family. Green links indicate a direct connection and a blue globe indicates relay access. The purple arrows mean both routes are available. After a successful connection, the badge shows the last observed route during this app session.
+The device list and Mac switcher monitor visible Macs and offer name search for larger lists. Green links indicate a direct connection, a blue globe indicates a Mac connected to the relay, and a gray minus indicates offline. The updated iOS module and registry-mode relay share one status stream per group of up to 48 Macs on the same relay. The phone checks the actual route for local network candidates. Older relays, an interrupted feed, and revoked grants leave the affected status badge and text hidden.
 
 ## Using conversations
 

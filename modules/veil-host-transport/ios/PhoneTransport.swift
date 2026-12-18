@@ -1,6 +1,7 @@
 import CryptoKit
 import Darwin
 import Foundation
+import Network
 import Security
 import SwiftProtobuf
 import VeilIrohBinding
@@ -32,7 +33,6 @@ struct PhoneHost: Codable, Sendable {
     var grant: MobilePairingWire.Grant
     var relay: MobilePairingWire.Relay? = nil
     var model: String?
-    var lastPath: String?
 }
 
 enum PhoneRoute: Sendable {
@@ -151,18 +151,29 @@ struct PhoneKeychain: PhoneVault {
     }
 }
 
+// Never forward a device signature or list of pairings to a redirected origin.
+private final class NoPresenceRedirect: NSObject, URLSessionTaskDelegate {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        completionHandler(nil)
+    }
+}
+
 /// The Expo runtime never receives raw identities or the Keychain records.
 /// Relay registration tickets are used only while pairing, never saved or copied to JS.
 actor PhoneTransport {
     private let vault: any PhoneVault
-    private var endpoint: Endpoint?
-    private var starting: Task<Endpoint, any Error>?
-    private var activeRelay: MobilePairingWire.Relay?
+    // Macs using the same relay share the phone's identity on one endpoint.
+    // Keep different relay configurations independent while browsing the list.
+    private struct Binding {
+        let task: Task<Endpoint, any Error>
+        var users = 0
+    }
+    private var bindings: [String: Binding] = [:]
+    private var idleBinding: String?
     private var pairInProgress = false
 
     init(vault: any PhoneVault = PhoneKeychain()) { self.vault = vault }
-
-    private var lastPaths: [String: String] = [:]
 
     private static func selectedPath(_ connection: Connection) -> String? {
         guard let path = connection.paths().first(where: { $0.isSelected }) else { return nil }
@@ -170,11 +181,7 @@ actor PhoneTransport {
     }
 
     func listHosts() throws -> [PhoneHost] {
-        try storedHosts().map { host in
-            var result = host
-            result.lastPath = lastPaths[host.id]
-            return result
-        }
+        try storedHosts()
     }
 
     func fingerprint() throws -> String {
@@ -184,11 +191,12 @@ actor PhoneTransport {
     }
 
     func forget(_ host: String) throws {
+        for (id, feed) in feeds where feed.hosts.contains(host) { endThread(id) }
+        for (id, status) in statuses where status.hostID == host { endThread(id) }
         for (id, watch) in watches where watch.hostID == host { endThread(id) }
-        lastPaths[host] = nil
+        discardIdleBinding()
         let remaining = try storedHosts().filter { $0.id != host }
-        try vault.write("hosts", data: JSONEncoder().encode(remaining))
-        discardEndpoint()
+        try saveHosts(remaining)
     }
 
     func pair(_ text: String, deviceName: String, route: PhoneRoute = .automatic, expectedID: String? = nil) async throws -> PhoneHost {
@@ -209,13 +217,9 @@ actor PhoneTransport {
         if let relay = selectedRelay {
             guard relay.credential == .ticket, relay.token != nil else { throw PhoneLinkError.unavailable }
         }
-        defer {
-            // Drop the transient authenticated connection, even on denial or expiry.
-            if selectedRelay != nil { discardEndpoint() }
-        }
         let connection = try await connected(id: invite.hostID, addresses: addresses, relay: selectedRelay,
                                              alpn: MobilePairingWire.pairingALPN)
-        defer { Self.close(connection) }
+        defer { Self.close(connection); release(selectedRelay) }
         let request = MobilePairingWire.Request(inviteSecret: invite.secret,
                                                 deviceName: MobilePairingWire.label(deviceName) ? deviceName : "Veil Phone",
                                                 directOnly: selectedRelay == nil)
@@ -237,13 +241,11 @@ actor PhoneTransport {
                 throw PhoneLinkError.invalid
             }
             let route = try selectedRelay.map { try MobilePairingWire.Relay(url: $0.url, discoveryPort: $0.discoveryPort) }
-            var host = PhoneHost(id: invite.hostID, name: invite.hostName, addresses: addresses, grant: grant,
+            let host = PhoneHost(id: invite.hostID, name: invite.hostName, addresses: addresses, grant: grant,
                                  relay: route, model: invite.hostModel)
             var hosts = try storedHosts().filter { $0.id != host.id }
             hosts.insert(host, at: 0)
-            try vault.write("hosts", data: JSONEncoder().encode(hosts))
-            host.lastPath = Self.selectedPath(connection)
-            lastPaths[host.id] = host.lastPath
+            try saveHosts(hosts)
             return host
         case .denied: throw PhoneLinkError.denied
         case .expired: throw PhoneLinkError.expired
@@ -442,18 +444,217 @@ actor PhoneTransport {
         let first = try await Self.readFrame(from: receiver)
         guard case let .hello(hello) = first.kind, !hello.hasError,
               hello.kind == .host, hello.schemaFingerprint == VPProtocol.schemaFingerprint else { throw PhoneLinkError.incompatible }
+        try Task.checkCancellation()
         let grant = try host.grant.changingAccess(to: hello.mobileAccess).allowingDetails(hello.mobileViewDetails)
         var hosts = try storedHosts()
-        guard let i = hosts.firstIndex(where: { $0.id == host.id }),
+        guard let i = hostIndex[host.id],
               hosts[i].grant == host.grant || hosts[i].grant == grant else { throw PhoneLinkError.disconnected }
         if hosts[i].grant != grant {
             hosts[i].grant = grant
-            try vault.write("hosts", data: JSONEncoder().encode(hosts))
+            try saveHosts(hosts)
         }
         return grant
     }
 
+    private struct RelayFeed {
+        let hosts: Set<String>
+        var task: Task<Void, Never>?
+        var snapshot: [String: Bool]?
+        var states: [String: String] = [:]
+        var latest: [String: String]?
+        var waiting: CheckedContinuation<[String: String], Never>?
+    }
+    private var feeds: [String: RelayFeed] = [:]
+    private var networkMonitor: NWPathMonitor?
+
+    // Re-evaluate local routes when the phone moves between Wi-Fi and cellular,
+    // even when the relay's set of online Macs has not changed.
+    private func monitorNetwork() {
+        guard networkMonitor == nil else { return }
+        let monitor = NWPathMonitor()
+        monitor.pathUpdateHandler = { [weak self] _ in
+            Task { await self?.networkChanged() }
+        }
+        monitor.start(queue: DispatchQueue(label: "veil.phone.presence"))
+        networkMonitor = monitor
+    }
+
+    private func networkChanged() {
+        for id in feeds.keys { publishPresence(id) }
+    }
+
+    private func publishPresence(_ id: String) {
+        guard let feed = feeds[id], let snapshot = feed.snapshot else { return }
+        let nearby = Self.localCandidates(snapshot.keys.compactMap { try? storedHost($0) })
+        var states: [String: String] = [:]
+        for (hostID, online) in snapshot {
+            states[hostID] = nearby.contains(hostID) ? "probe" : online ? "relay" : "offline"
+        }
+        guard feed.states != states else { return }
+        feeds[id]?.states = states
+        if let waiting = feed.waiting {
+            feeds[id]?.waiting = nil
+            waiting.resume(returning: states)
+        } else { feeds[id]?.latest = states }
+    }
+
+    // A caller can select paired IDs, never an arbitrary URL or signing input.
+    func startRelayPresence(_ ids: [String]) throws -> String {
+        guard (1...48).contains(ids.count), let first = ids.first,
+              let relay = try storedHost(first).relay else { throw PhoneLinkError.invalid }
+        let origin = try MobileRelayConfiguration(address: relay.url, code: "").origin
+        for hostID in ids {
+            guard let route = try storedHost(hostID).relay,
+                  try MobileRelayConfiguration(address: route.url, code: "").origin == origin
+            else { throw PhoneLinkError.routeMismatch }
+        }
+        let path = "/v1/devices/presence"
+        guard let url = URL(string: String(origin.dropLast()) + path) else { throw PhoneLinkError.invalid }
+        let key = try Curve25519.Signing.PrivateKey(rawRepresentation: identity())
+        let device = Self.hex(key.publicKey.rawRepresentation)
+        let nonce = Self.hex((0..<16).map { _ in UInt8.random(in: .min ... .max) })
+        let timestamp = String(Int(Date().timeIntervalSince1970))
+        let body = try JSONSerialization.data(withJSONObject: ["operation": "presence", "hosts": ids])
+        let message = ["veil-relay-v1", origin, device, "POST", path, timestamp, nonce,
+                       Self.hex(SHA256.hash(data: body))].joined(separator: "\n")
+        var request = URLRequest(url: url, timeoutInterval: 28)
+        request.httpMethod = "POST"
+        request.httpBody = body
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(device, forHTTPHeaderField: "X-Veil-Host")
+        request.setValue(timestamp, forHTTPHeaderField: "X-Veil-Timestamp")
+        request.setValue(nonce, forHTTPHeaderField: "X-Veil-Nonce")
+        request.setValue(Self.hex(try key.signature(for: Data(message.utf8))), forHTTPHeaderField: "X-Veil-Signature")
+        let id = UUID().uuidString
+        feeds[id] = RelayFeed(hosts: Set(ids))
+        monitorNetwork()
+        feeds[id]?.task = Task {
+            let session = URLSession(configuration: .ephemeral)
+            defer { session.invalidateAndCancel(); endThread(id) }
+            do {
+                let (bytes, response) = try await session.bytes(for: request, delegate: NoPresenceRedirect())
+                guard (response as? HTTPURLResponse)?.statusCode == 200,
+                      response.mimeType == "application/x-ndjson" else { return }
+                var line = Data()
+                for try await byte in bytes {
+                    if byte != 10 {
+                        guard line.count < 4096 else { return }
+                        line.append(byte)
+                        continue
+                    }
+                    if line.isEmpty { continue }
+                    let snapshot = try JSONDecoder().decode([String: Bool].self, from: line)
+                    line.removeAll(keepingCapacity: true)
+                    guard !snapshot.isEmpty, let feed = feeds[id], feed.hosts.isSuperset(of: snapshot.keys) else { return }
+                    feeds[id]?.snapshot = snapshot
+                    publishPresence(id)
+                }
+            } catch { /* Closing a feed clears its badges. No per-device fallback. */ }
+        }
+        return id
+    }
+
+    func nextRelayPresence(_ id: String) async -> [String: String] {
+        guard let feed = feeds[id], feed.waiting == nil else { return [:] }
+        if let latest = feed.latest {
+            feeds[id]?.latest = nil
+            return latest
+        }
+        return await withCheckedContinuation { feeds[id]?.waiting = $0 }
+    }
+
+    // A relay sees registrations, not the active peer-to-peer route. Only
+    // local candidates need an authenticated path observation alongside a feed.
+    private static func localCandidates(_ hosts: [PhoneHost]) -> Set<String> {
+        var nearby = Set<String>()
+        var head: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&head) == 0, let head else { return nearby }
+        defer { freeifaddrs(head) }
+        for entry in sequence(first: head, next: { $0.pointee.ifa_next }) {
+            guard let local = entry.pointee.ifa_addr, let mask = entry.pointee.ifa_netmask,
+                  entry.pointee.ifa_flags & UInt32(IFF_UP) != 0 else { continue }
+            let family = Int32(local.pointee.sa_family)
+            let ip: Data, bits: Data
+            switch family {
+            case AF_INET:
+                ip = withUnsafeBytes(of: UnsafeRawPointer(local).load(as: sockaddr_in.self).sin_addr) { Data($0) }
+                bits = withUnsafeBytes(of: UnsafeRawPointer(mask).load(as: sockaddr_in.self).sin_addr) { Data($0) }
+            case AF_INET6:
+                ip = withUnsafeBytes(of: UnsafeRawPointer(local).load(as: sockaddr_in6.self).sin6_addr) { Data($0) }
+                bits = withUnsafeBytes(of: UnsafeRawPointer(mask).load(as: sockaddr_in6.self).sin6_addr) { Data($0) }
+            default: continue
+            }
+            for host in hosts where !nearby.contains(host.id) {
+                for socket in host.addresses {
+                    guard let colon = socket.lastIndex(of: ":") else { continue }
+                    let address = String(socket[..<colon]).trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+                    let peer = family == AF_INET ? IPv4Address(address)?.rawValue : IPv6Address(address)?.rawValue
+                    if let peer, ip.indices.allSatisfy({ ip[$0] & bits[$0] == peer[$0] & bits[$0] }) {
+                        nearby.insert(host.id)
+                        break
+                    }
+                }
+            }
+        }
+        return nearby
+    }
+
+    private final class PathObserver: PathChangeCallback {
+        let changed: @Sendable () async -> Void
+        init(_ changed: @escaping @Sendable () async -> Void) { self.changed = changed }
+        func onChange(paths: [PathSnapshot]) async throws { await changed() }
+    }
+
+    private struct Status {
+        let hostID: String
+        var task: Task<Void, Never>?
+        var observer: WatchHandle?
+        var delivered: String?
+        var waiting: CheckedContinuation<String, Never>?
+    }
+    private var statuses: [String: Status] = [:]
+
+    // Return a handle before dialing so scrolling away can cancel even a slow Mac.
+    func startHostStatus(hostID: String) -> String {
+        let id = UUID().uuidString
+        statuses[id] = Status(hostID: hostID)
+        statuses[id]?.task = Task { [self] in
+            do {
+                _ = try await subscribe(hostID: hostID, id: id)
+                guard let watch = watches[id] else { return }
+                statuses[id]?.observer = watch.connection.watchPaths(callback: PathObserver { [weak self] in
+                    await self?.publishPath(id)
+                })
+                publishPath(id)
+                // An access stream carries only heartbeats and the Mac's close signal.
+                _ = try await nextUpdate(id)
+            } catch {
+                endThread(id)
+            }
+        }
+        return id
+    }
+
+    // One pending read per visible row. Coalesce changes while JS is busy.
+    func nextHostStatus(_ id: String) async -> String {
+        guard let status = statuses[id], status.waiting == nil else { return "offline" }
+        return await withCheckedContinuation { continuation in
+            statuses[id]?.waiting = continuation
+            publishPath(id)
+        }
+    }
+
+    private func publishPath(_ id: String) {
+        guard let watch = watches[id], let waiting = statuses[id]?.waiting else { return }
+        let path = watch.connection.closeReason() == nil ? Self.selectedPath(watch.connection) ?? "online" : "offline"
+        guard statuses[id]?.delivered != path else { return }
+        statuses[id]?.delivered = path
+        statuses[id]?.waiting = nil
+        waiting.resume(returning: path)
+    }
+
     private struct Watch {
+        let relay: MobilePairingWire.Relay?
         let hostID: String
         let threadID: String?
         let connection: Connection
@@ -466,7 +667,8 @@ actor PhoneTransport {
 
     // While browsing projects there is no thread stream. Keep just a VP
     // handshake open so the Mac can invalidate access without polling.
-    func subscribe(hostID: String, threadID: String? = nil) async throws -> String {
+    func subscribe(hostID: String, threadID: String? = nil, id: String = UUID().uuidString) async throws -> String {
+        try Task.checkCancellation()
         let host = try storedHost(hostID)
         guard !pairInProgress, threadID.map(host.grant.permits) ?? true else { throw PhoneLinkError.denied }
         let connection = try await connected(id: host.id, addresses: host.addresses, relay: host.relay,
@@ -476,7 +678,7 @@ actor PhoneTransport {
                 let stream = try await connection.openBi()
                 let sender = stream.send(), receiver = stream.recv()
                 _ = try await self.hello(sender, receiver, host: host)
-                let watch = Watch(hostID: hostID, threadID: threadID, connection: connection, sender: sender, receiver: receiver)
+                let watch = Watch(relay: host.relay, hostID: hostID, threadID: threadID, connection: connection, sender: sender, receiver: receiver)
                 guard let threadID else { return watch }
                 let payload = try VPThreadSubscribeRequest.with {
                     $0.threadID = threadID
@@ -491,12 +693,13 @@ actor PhoneTransport {
                 } }, to: sender)
                 return watch
             }
-            let id = UUID().uuidString
+            try Task.checkCancellation()
             guard try storedHost(hostID).grant.threadID == host.grant.threadID else { throw PhoneLinkError.denied }
             watches[id] = watch
             return id
         } catch {
             Self.close(connection)
+            release(host.relay)
             throw error
         }
     }
@@ -507,10 +710,11 @@ actor PhoneTransport {
         guard let watch = watches[id], !watch.reading else { throw PhoneLinkError.disconnected }
         watches[id]?.reading = true
         defer { watches[id]?.reading = false }
+        let monitoring = statuses[id] != nil
         let heartbeat = Task {
             do {
                 while !Task.isCancelled {
-                    try await Task.sleep(for: .seconds(15))
+                    try await Task.sleep(for: .seconds(monitoring ? 4 : 15))
                     try await Self.writeFrame(.with { $0.ping = .with { $0.nonce = 1 } }, to: watch.sender)
                 }
             } catch {
@@ -521,7 +725,7 @@ actor PhoneTransport {
         do {
             while true {
                 let initial = watch.threadID != nil && watch.cursor == nil
-                let frame = try await Self.withConnection(watch.connection, timeout: .seconds(initial ? 12 : 45)) {
+                let frame = try await Self.withConnection(watch.connection, timeout: .seconds(monitoring || initial ? 12 : 45)) {
                     try await Self.readFrame(from: watch.receiver)
                 }
                 guard watches[id] != nil else { throw PhoneLinkError.disconnected }
@@ -537,7 +741,6 @@ actor PhoneTransport {
                 default: throw PhoneLinkError.invalid
                 }
                 watches[id]?.cursor = event.seq
-                if let path = Self.selectedPath(watch.connection) { lastPaths[watch.hostID] = path }
                 return update
             }
         } catch {
@@ -547,11 +750,29 @@ actor PhoneTransport {
     }
 
     func endThread(_ id: String) {
-        if let watch = watches.removeValue(forKey: id) { Self.close(watch.connection) }
+        if let feed = feeds.removeValue(forKey: id) {
+            if feeds.isEmpty {
+                networkMonitor?.cancel()
+                networkMonitor = nil
+            }
+            feed.task?.cancel()
+            feed.waiting?.resume(returning: [:])
+        }
+        if let status = statuses.removeValue(forKey: id) {
+            status.task?.cancel()
+            status.waiting?.resume(returning: "offline")
+        }
+        if let watch = watches.removeValue(forKey: id) {
+            Self.close(watch.connection)
+            release(watch.relay)
+        }
     }
 
     func endAllThreads() {
+        for id in feeds.keys { endThread(id) }
+        for id in statuses.keys { endThread(id) }
         for id in watches.keys { endThread(id) }
+        discardIdleBinding()
     }
 
     private func call<Request: Message, Response: Message>(
@@ -559,7 +780,7 @@ actor PhoneTransport {
     ) async throws -> Response {
         guard !pairInProgress else { throw PhoneLinkError.unavailable }
         let connection = try await connected(id: host.id, addresses: host.addresses, relay: host.relay, alpn: MobilePairingWire.messagingALPN)
-        defer { Self.close(connection) }
+        defer { Self.close(connection); release(host.relay, reuse: true) }
         let payload = try request.serializedData()
         let result: Response = try await Self.withConnection(connection, timeout: .seconds(payload.count > 65_536 ? 90 : 16)) {
             let stream = try await connection.openBi()
@@ -586,7 +807,6 @@ actor PhoneTransport {
             default: throw PhoneLinkError.disconnected
             }
         }
-        if let path = Self.selectedPath(connection) { lastPaths[host.id] = path }
         return result
     }
 
@@ -597,43 +817,73 @@ actor PhoneTransport {
     }
 
     private func connected(id: String, addresses: [String], relay: MobilePairingWire.Relay?, alpn: String) async throws -> Connection {
-        let endpoint = try await start(relay: relay)
         let route = try Self.address(id: id, addresses: addresses, relayURL: relay.map { try Self.url($0) })
-        let connection: Connection
+        let binding = try acquire(relay)
         do {
-            connection = try await Self.withTimeout(.seconds(12)) {
-                // Cancelling a Swift task alone does not interrupt a pending UniFFI
-                // connect. Close only its endpoint so a stale grant cannot keep retrying.
-                try await withTaskCancellationHandler {
-                    try await endpoint.connect(addr: route, alpn: Data(alpn.utf8))
-                } onCancel: {
-                    Task { try? await endpoint.close() }
+            let endpoint = try await binding.value
+            try Task.checkCancellation()
+            // UniFFI connect can outlive Swift cancellation. Stop waiting immediately,
+            // without shutting down other Macs sharing the same endpoint.
+            let connection = try await Self.withTimeout(.seconds(12)) {
+                let attempts = AsyncThrowingStream<Connection, Error> { stream in
+                    let dial = Task {
+                        do {
+                            let result = try await endpoint.connect(addr: route, alpn: Data(alpn.utf8))
+                            if case .terminated = stream.yield(result) { Self.close(result) }
+                            stream.finish()
+                        } catch { stream.finish(throwing: error) }
+                    }
+                    stream.onTermination = { _ in dial.cancel() }
                 }
+                for try await result in attempts { return result }
+                throw PhoneLinkError.disconnected
             }
+            guard connection.remoteId().description == id else {
+                Self.close(connection)
+                throw PhoneLinkError.denied
+            }
+            return connection
         } catch {
-            if self.endpoint === endpoint { discardEndpoint() }
+            release(relay)
             throw error
         }
-        guard connection.remoteId().description == id else {
-            Self.close(connection)
-            throw PhoneLinkError.denied
-        }
-        return connection
     }
 
-    private func discardEndpoint() {
-        let old = endpoint
-        endpoint = nil
-        activeRelay = nil
-        if let old { Task { try? await old.close() } }
+    private func bindingKey(_ relay: MobilePairingWire.Relay?) -> String {
+        guard let relay else { return "direct" }
+        return relay.credential == nil ? "\(relay.url)#\(relay.discoveryPort ?? 0)" : "pairing"
     }
 
-    private func start(relay: MobilePairingWire.Relay?) async throws -> Endpoint {
-        if let starting {
-            guard activeRelay == relay else { throw PhoneLinkError.unavailable }
-            return try await starting.value
+    private func discardIdleBinding() {
+        guard let key = idleBinding else { return }
+        idleBinding = nil
+        if let binding = bindings.removeValue(forKey: key) {
+            Task { try? await binding.task.value.close() }
         }
-        if let endpoint, activeRelay == relay { return endpoint }
+    }
+
+    private func release(_ relay: MobilePairingWire.Relay?, reuse: Bool = false) {
+        let key = bindingKey(relay)
+        bindings[key]?.users -= 1
+        guard bindings[key]?.users == 0 else { return }
+        // Keep one endpoint warm between paginated requests. Pairing tickets
+        // and list-only connections are always released with their last user.
+        if reuse {
+            discardIdleBinding()
+            idleBinding = key
+        } else if let binding = bindings.removeValue(forKey: key) {
+            Task { try? await binding.task.value.close() }
+        }
+    }
+
+    private func acquire(_ relay: MobilePairingWire.Relay?) throws -> Task<Endpoint, any Error> {
+        let name = bindingKey(relay)
+        if idleBinding == name { idleBinding = nil }
+        else { discardIdleBinding() }
+        if let binding = bindings[name] {
+            bindings[name]?.users += 1
+            return binding.task
+        }
         let key = try identity()
         let mode: RelayMode
         if let relay {
@@ -643,16 +893,11 @@ actor PhoneTransport {
         } else {
             mode = RelayMode.disabled()
         }
-        discardEndpoint()
-        activeRelay = relay
         let task = Task { try await Endpoint.bind(options: EndpointOptions(
             preset: presetMinimal(), secretKey: key, relayMode: mode
         )) }
-        starting = task
-        defer { starting = nil }
-        let result = try await task.value
-        endpoint = result
-        return result
+        bindings[name] = Binding(task: task, users: 1)
+        return task
     }
 
     private func identity() throws -> Data {
@@ -665,16 +910,34 @@ actor PhoneTransport {
         return raw
     }
 
+    // This actor is the sole writer. A visible-row handshake must not repeatedly
+    // decode and scan every pairing in the Keychain.
+    private var cachedHosts: [PhoneHost]?
+    private var hostIndex: [String: Int] = [:]
+
+    private func cache(_ hosts: [PhoneHost]) {
+        cachedHosts = hosts
+        hostIndex = Dictionary(hosts.indices.map { (hosts[$0].id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    private func saveHosts(_ hosts: [PhoneHost]) throws {
+        try vault.write("hosts", data: JSONEncoder().encode(hosts))
+        cache(hosts)
+    }
+
     private func storedHosts() throws -> [PhoneHost] {
+        if let cachedHosts { return cachedHosts }
         guard let raw = try vault.read("hosts") else { return [] }
         let hosts = try JSONDecoder().decode([PhoneHost].self, from: raw)
         guard hosts.allSatisfy({ MobilePairingWire.endpointID($0.id) && $0.relay?.credential == nil && $0.relay?.token == nil }) else { throw PhoneLinkError.storage }
+        cache(hosts)
         return hosts
     }
 
     private func storedHost(_ id: String) throws -> PhoneHost {
-        guard let item = try storedHosts().first(where: { $0.id == id }) else { throw PhoneLinkError.denied }
-        return item
+        let hosts = try storedHosts()
+        guard let index = hostIndex[id] else { throw PhoneLinkError.denied }
+        return hosts[index]
     }
 
     private static func writeFrame(_ frame: VPFrame, to output: SendStream) async throws {

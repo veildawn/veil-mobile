@@ -1,7 +1,8 @@
 import { useFocusEffect } from '@react-navigation/native';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Alert, AppState, FlatList, Keyboard, Pressable, RefreshControl, StyleSheet, Text, TextInput, View,
+  Alert, AppState, FlatList, Image, Keyboard, Pressable, RefreshControl, StyleSheet, Text, TextInput,
+  useWindowDimensions, View,
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
@@ -12,7 +13,8 @@ import { IOSGlass } from './Glass';
 import { NewConversation } from './Models';
 import { watchAccess } from './live';
 import { ConnectionForm } from './Connect';
-import { Computer, Agent, hostDetail } from './LibraryIcons';
+import { Agent } from './LibraryIcons';
+import { HostList, largeHostList } from './HostList';
 import { closed, libraryRows, type Filter } from './projects';
 import { useSession, type Page } from './session';
 import { draftKey, initialHost } from './state';
@@ -20,8 +22,7 @@ import type { Library, PairedHost, Project, VeilThread } from './transport';
 
 function useList<T>(fetch: () => Promise<T> | undefined, apply: (rows: T) => void,
   nextRefresh?: (rows: T) => number) {
-  const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
+  const [status, setStatus] = useState<'loading' | 'ready' | 'failed' | 'retrying'>('loading');
   const reload = useRef(() => {});
   useFocusEffect(useCallback(() => {
     let active = true, pending = false;
@@ -30,20 +31,23 @@ function useList<T>(fetch: () => Promise<T> | undefined, apply: (rows: T) => voi
       if (pending || !active || (silent && AppState.currentState !== 'active')) return;
       clearTimeout(timer);
       pending = true;
-      if (!silent) setLoading(true);
+      // A foreground refresh after a failure should also show progress on the retry button.
+      setStatus(current => {
+        if (current === 'failed' || current === 'retrying') return 'retrying';
+        return silent ? current : 'loading';
+      });
       try {
         const rows = await fetch();
         if (!active) return;
-        setFailed(false);
+        setStatus('ready');
         if (rows) {
           apply(rows);
           if (nextRefresh) timer = setTimeout(() => void read(true), nextRefresh(rows));
         }
       } catch {
-        if (active) setFailed(true);
+        if (active) setStatus('failed');
       } finally {
         pending = false;
-        if (active) setLoading(false);
       }
     }
     reload.current = () => void read();
@@ -58,7 +62,11 @@ function useList<T>(fetch: () => Promise<T> | undefined, apply: (rows: T) => voi
       subscription?.remove();
     };
   }, [fetch, apply, nextRefresh]));
-  return { loading, failed, reload: () => reload.current() };
+  return {
+    loading: status === 'loading' || status === 'retrying',
+    failed: status === 'failed' || status === 'retrying',
+    reload: () => reload.current(),
+  };
 }
 
 function threadRefreshDelay({ threads: rows }: Library) {
@@ -106,28 +114,8 @@ export function Hosts({ navigation }: Page<'Hosts'>) {
         {(hosts.length > 0 || failed) && <ToolbarButton name="add" label={copy.addMac} testID="host-add"
           onPress={() => navigation.navigate('Connect', {})} />}
       </View>
-      <FlatList data={hosts} keyExtractor={host => host.id} contentContainerStyle={s.content}
-        refreshControl={transport ? <RefreshControl refreshing={loading && hosts.length > 0} onRefresh={reload}
-          tintColor={t.secondary} colors={[t.ink]} /> : undefined}
-        ListHeaderComponent={hosts.length ? <Text accessibilityRole="header"
-          style={[shared.meta, s.section, { color: t.secondary }]}>{copy.yourMacs}</Text> : undefined}
-        ListEmptyComponent={loading ? <LoadingRows /> : undefined}
-        ListFooterComponent={failed ? <Notice message={copy.hostsFailed} retry={reload} /> : undefined}
-        renderItem={({ item }) => <View style={[s.row, { borderColor: t.line }]}>
-          <Pressable accessibilityRole="button" style={({ pressed }) => [s.host, pressed && s.pressed]}
-            accessibilityLabel={item.name + ', ' + hostDetail(item, copy)}
-            onPress={() => navigation.navigate('Threads', { host: item })}>
-            <Computer host={item} />
-            <View style={shared.flex}>
-              <Text style={[shared.label, { color: t.ink }]} numberOfLines={2}>{item.name}</Text>
-              <Text style={[shared.meta, s.note, { color: t.secondary }]}>
-                {hostDetail(item, copy)}
-              </Text>
-            </View>
-          </Pressable>
-          <IconButton name="more" color={t.secondary} label={copy.macOptions + ', ' + item.name}
-            onPress={() => setSelected(item)} />
-        </View>} />
+      <HostList loading={loading} failed={failed} reload={reload} options={setSelected}
+        open={host => navigation.navigate('Threads', { host })} />
     </View>
     {selected && <Menu title={selected.name} close={() => setSelected(undefined)}>
       <MenuItem icon="thread" label={copy.threads} onPress={() => {
@@ -153,6 +141,29 @@ function lastActivity(ms: number | undefined, now: Date) {
   if (Number.isNaN(updated.getTime())) return;
   if (updated.toDateString() === now.toDateString()) return time.format(updated);
   return updated.getFullYear() === now.getFullYear() ? date.format(updated) : updated.toLocaleDateString();
+}
+
+function ConversationsUnavailable({ loading, retry, settings }: {
+  loading: boolean; retry: () => void; settings: () => void;
+}) {
+  const { t, copy } = useUI();
+  const { height, fontScale } = useWindowDimensions();
+  const compact = height < 650 || fontScale > 1.3;
+  return <View style={s.recovery}>
+    <Image source={require('../assets/illustrations/conversations-unavailable.png')}
+      accessible={false} resizeMode="contain" style={compact ? s.smallMac : s.mac} />
+    <Text accessibilityRole="header" accessibilityLiveRegion="polite"
+      style={[s.recoveryTitle, { color: t.ink }]}>{copy.threadFailed}</Text>
+    <Text style={[shared.body, s.recoveryDetail, { color: t.secondary }]}>{copy.threadFailedDetail}</Text>
+    <View style={s.recoveryActions}>
+      <Button icon="refresh" label={loading ? copy.reconnecting : copy.retry} testID="threads-retry"
+        onPress={retry} busy={loading} />
+      <Pressable accessibilityRole="button" testID="threads-connection" onPress={settings}
+        style={({ pressed }) => [shared.center, s.settings, pressed && s.pressed]}>
+        <Text style={[shared.meta, s.settingsLabel, { color: t.secondary }]}>{copy.connection}</Text>
+      </Pressable>
+    </View>
+  </View>;
 }
 
 export function Threads({ navigation, route }: Page<'Threads'>) {
@@ -188,6 +199,7 @@ export function Threads({ navigation, route }: Page<'Threads'>) {
   const rows = useMemo(() => libraryRows(threads, filter, query, expansion, copy, projects, canCreate),
     [threads, filter, query, expansion, copy, projects, canCreate]);
   const filtered = !!query.trim() || filter !== 'all';
+  const unavailable = failed && !threads.length && !projects.length && !filtered;
   const now = new Date();
   function toggle(id: string, expanded: boolean) {
     setExpansion(current => new Map(current).set(id, !expanded));
@@ -195,8 +207,6 @@ export function Threads({ navigation, route }: Page<'Threads'>) {
   function switchMac() {
     Keyboard.dismiss();
     setSwitching(true);
-    // The latest successful request may have selected a different transport.
-    void transport?.listHosts().then(setHosts).catch(() => {});
   }
   const multi = hosts.length > 1;
   const activeFilter = filter !== 'all' && <Pressable accessibilityRole="button" onPress={() => setFilter('all')}
@@ -207,8 +217,9 @@ export function Threads({ navigation, route }: Page<'Threads'>) {
   return <SafeAreaView style={shared.flex} edges={['top', 'left', 'right']}>
     <View style={shared.boundary}>
       <NavBar back={navigation.goBack}
-        right={<ToolbarButton name="refresh" label={copy.refresh} onPress={reload} busy={loading}
-          testID="threads-refresh" />}>
+        right={unavailable ? <View style={{ width: target }} /> :
+          <ToolbarButton name="refresh" label={copy.refresh} onPress={reload} busy={loading}
+            testID="threads-refresh" />}>
         <MacTitle title={copy.threads} subtitle={host.name} onPress={multi ? switchMac : undefined} />
       </NavBar>
       {(threads.length > 0 || !!query) && <View style={[shared.toolbar, s.searchRow]}>
@@ -224,17 +235,22 @@ export function Threads({ navigation, route }: Page<'Threads'>) {
       </View>}
       {activeFilter && IOSGlass ? <IOSGlass isInteractive style={s.filterGlass}>{activeFilter}</IOSGlass> : activeFilter}
       <FlatList data={rows} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
-        keyExtractor={item => item.key} contentContainerStyle={[s.content, { paddingBottom: bottom + 20 }]}
+        keyExtractor={item => item.key}
+        contentContainerStyle={[s.content, unavailable && s.centerRecovery, { paddingBottom: bottom + 20 }]}
         refreshControl={<RefreshControl refreshing={loading && threads.length > 0} onRefresh={reload}
           tintColor={t.secondary} colors={[t.ink]} />}
-        ListEmptyComponent={failed ? undefined : loading ? <LoadingRows /> :
+        ListEmptyComponent={unavailable ?
+          <ConversationsUnavailable loading={loading} retry={reload}
+            settings={() => navigation.navigate('Connect', { host })} /> :
+          loading ? <LoadingRows /> :
           <EmptyState icon={filtered ? 'search' : 'thread'} title={filtered ? copy.noResults : copy.noThreads}
             body={filtered ? undefined : copy.noThreadsDetail}>
             {filtered && <Button secondary label={copy.resetResults} onPress={() => { setQuery(''); setFilter('all'); }} />}
           </EmptyState>}
-        ListFooterComponent={!filtered && host.canSend && host.canCreate === false && transport?.createThread ?
+        ListFooterComponent={!unavailable && !filtered && host.canSend && host.canCreate === false && transport?.createThread ?
           <Text style={[shared.meta, s.empty, { color: t.secondary }]}>{copy.upgradeCreation}</Text> : undefined}
-        ListHeaderComponent={failed ? <Notice message={copy.threadFailed} retry={reload} /> : undefined}
+        ListHeaderComponent={failed && !unavailable ?
+          <Notice message={copy.threadRefreshFailed} retry={reload} /> : undefined}
         renderItem={({ item: row }) => {
           if (row.kind === 'section') {
             const attention = row.key === 'needsYou';
@@ -325,21 +341,28 @@ export function Threads({ navigation, route }: Page<'Threads'>) {
           icon={key === 'all' ? 'thread' : key === 'running' ? 'running' : 'bell'}
           onPress={() => { setFilter(key); setFiltering(false); }} />)}
     </Menu>}
-    {switching && <Menu title={copy.switchMac} close={() => setSwitching(false)}>
-      {hosts.map(item => <MenuItem key={item.id} leading={<Computer host={item} size={36} />} label={item.name}
-        detail={hostDetail(item, copy)} selected={item.id === host.id}
-        onPress={() => {
-          setSwitching(false);
-          if (item.id !== host.id) navigation.replace('Threads', { host: item });
-        }} />)}
+    {switching && <Menu title={copy.switchMac} close={() => setSwitching(false)} virtualized
+      expandable={hosts.length >= largeHostList}>
+      <HostList selected={host.id} open={item => {
+        setSwitching(false);
+        if (item.id !== host.id) navigation.replace('Threads', { host: item });
+      }} />
     </Menu>}
   </SafeAreaView>;
 }
 
 const s = StyleSheet.create({
-  section: { fontWeight: '500', paddingTop: 18, paddingBottom: 5 },
   content: { flexGrow: 1, paddingHorizontal: 18, paddingBottom: 20 },
-  row: { borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center' },
+  centerRecovery: { justifyContent: 'center' },
+  recovery: { width: '100%', maxWidth: 360, alignSelf: 'center', alignItems: 'center',
+    paddingTop: 16, paddingBottom: 52 },
+  mac: { width: 204, height: 136 },
+  smallMac: { width: 138, height: 92 },
+  recoveryTitle: { marginTop: 24, fontSize: 23, fontWeight: '700', letterSpacing: -0.5, textAlign: 'center' },
+  recoveryDetail: { marginTop: 8, textAlign: 'center' },
+  recoveryActions: { width: '100%', maxWidth: 248, marginTop: 28, gap: 8 },
+  settings: { minHeight: target },
+  settingsLabel: { textAlign: 'center', fontWeight: '500' },
   filterGlass: { borderRadius: 22, alignSelf: 'flex-start', marginLeft: 16, marginTop: 8 },
   filter: { minHeight: target, paddingHorizontal: IOSGlass ? 14 : 20 },
   heading: { paddingTop: 9, paddingHorizontal: 3 },
@@ -354,7 +377,6 @@ const s = StyleSheet.create({
   nested: { marginLeft: 34 },
   empty: { marginLeft: 34, paddingVertical: 10 },
   moreLink: { minHeight: target, justifyContent: 'center', maxWidth: '42%', minWidth: target },
-  host: { flex: 1, gap: 16, flexDirection: 'row', alignItems: 'center', minHeight: 78, paddingVertical: 14 },
   thread: { flexDirection: 'row', alignItems: 'center', gap: 13, paddingVertical: 9,
     borderRadius: 12, paddingHorizontal: 4, minHeight: target },
   threadName: { flexShrink: 1, fontSize: 16, lineHeight: 22, fontWeight: '500' },

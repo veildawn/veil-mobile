@@ -4,7 +4,7 @@ import type { PairedHost } from './transport';
 
 export function Connect({ navigation, route }: Page<'Connect'>) {
   return <ConnectionForm host={route.params.host} back={navigation.goBack}
-    open={host => navigation.replace('Threads', { host })} />;
+    open={host => navigation.popTo('Threads', { host })} />;
 }
 
 export function ConnectionForm({ host, back, open }: {

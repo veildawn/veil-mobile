@@ -29,12 +29,13 @@ import UIKit
             let paired = try await transport.pair(code, deviceName: "Isolated iOS Simulator")
             let restored = PhoneTransport(vault: PhoneKeychain(service: "com.veildawn.veil.PairingProbe"))
             let stored = try await restored.listHosts()
-            guard stored.first?.id == paired.id, stored.first?.model == "Mac mini", stored.first?.lastPath == nil else { output("result", "Failed: iOS Keychain restore"); return }
-            let threads = try await restored.threads(hostID: paired.id)
-            let observed = try await restored.listHosts()
-            guard observed.first?.lastPath == "direct" else {
-                output("result", "Failed: selected direct route"); return
+            guard stored.first?.id == paired.id, stored.first?.model == "Mac mini" else { output("result", "Failed: iOS Keychain restore"); return }
+            let presence = await restored.startHostStatus(hostID: paired.id)
+            guard await restored.nextHostStatus(presence) == "direct" else {
+                output("result", "Failed: live device route"); return
             }
+            let threads = try await restored.threads(hostID: paired.id)
+            await restored.endThread(presence)
             guard threads.count == 1, let thread = threads.first, paired.grant.coversAllThreads,
                   !thread.summary.driver.isEmpty, !thread.projectID.isEmpty, thread.projectName == "Example", thread.updatedAtMs > 0 else {
                 output("result", "Failed: project metadata"); return
@@ -107,7 +108,7 @@ import UIKit
                             } catch PhoneLinkError.denied {}
                         }
                     }
-                    output("result", "Passed: iOS Keychain, model, direct path, idempotent project conversation, selected model, live cross-client VP deltas, reconnect, pagination and permission changes without pairing.")
+                    output("result", "Passed: iOS Keychain, model, live device status, direct path, idempotent project conversation, selected model, live cross-client VP deltas, reconnect, pagination and permission changes without pairing.")
                     return
                 }
             }

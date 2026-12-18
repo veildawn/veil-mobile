@@ -2,9 +2,10 @@ import type { PairingCode } from './pairing.ts';
 
 export type Mode = 'automatic' | 'direct' | 'relay';
 
+export type HostStatus = 'checking' | 'unknown' | 'offline' | 'online' | 'direct' | 'relay';
+
 export interface PairedHost {
   model?: string;
-  lastPath?: 'direct' | 'relay' | '';
   mode?: Mode;
   address?: string;
   id: string;
@@ -91,6 +92,10 @@ export type Upload = { name: string; type: string; base64: string };
 
 interface LibraryTransport extends Partial<LiveTransport> {
   activityDetail?(host: string, thread: string, item: string): Promise<string>;
+  startRelayPresence?(hosts: string[]): Promise<string>;
+  nextRelayPresence?(subscription: string): Promise<Record<string, 'relay' | 'offline' | 'probe'>>;
+  startHostStatus?(host: string): Promise<string>;
+  nextHostStatus?(subscription: string): Promise<HostStatus>;
   subscribeAccess?(host: string): Promise<string>;
   waitForAccessChange?(subscription: string): Promise<void>;
   library?(host: string): Promise<Library>;

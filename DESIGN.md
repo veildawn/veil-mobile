@@ -254,6 +254,7 @@ Use hairlines between device rows. Use a one-unit outline for code and the compo
 - **Thinking.** Follow the Mac thinking orb at 18 points and 30 fps. Morph the blue sphere into a dotted V and back every 8.24 seconds. Show the static V when Reduce Motion is enabled.
 - **View only.** Replace the composer with a lock, scope text and refresh. Keep selection, copy and share available. When reading older messages, show the down arrow above the composer or in the view-only footer so it stays clear of the transcript.
 - **Feedback.** Use three quiet placeholder lines while loading. Pair a failure message with a warning symbol and a retry action when available.
+- **Conversation loading failures.** When the list is unavailable, center the Mac and speech bubble illustration above the recovery steps, a primary retry button and a link to connection settings. Keep the illustration in place during retries and show progress inside the button. If conversations or projects are already available, preserve them and show a compact refresh warning above the list.
 
 ## Do's and Don'ts
 
