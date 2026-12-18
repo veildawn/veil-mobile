@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, shared, target, useUI } from './chrome';
+import { GlassToolbarButton } from './Glass';
 import { PairingArtwork } from './PairingArtwork';
 
 const shade = 'rgba(5, 9, 15, 0.60)';
@@ -78,20 +79,24 @@ export function PairingScanner({ opening, cameraAvailable, notice, close, photo,
     <View style={[s.shade, s.above, { paddingTop: insets.top + 8, paddingLeft: insets.left + 18,
       paddingRight: insets.right + 18 }]}>
       <View style={s.header}>
-        <Pressable accessibilityRole="button" accessibilityLabel={copy.back} testID="pairing-close"
-          onPress={close} style={({ pressed }) => [s.control, s.back, pressed && s.pressed]}>
-          <Icon name="back" strong size={17} color="#fff" />
-        </Pressable>
+        {GlassToolbarButton ? <GlassToolbarButton camera ink="#FFFFFF" icon={<Icon name="back" color="#FFFFFF" />}
+          label={copy.back} testID="pairing-close" onPress={close} /> :
+          <Pressable accessibilityRole="button" accessibilityLabel={copy.back} testID="pairing-close"
+            onPress={close} style={({ pressed }) => [s.control, s.back, pressed && s.pressed]}>
+            <Icon name="back" strong size={17} color="#fff" />
+          </Pressable>}
         {compact && <Text accessibilityLiveRegion="polite" numberOfLines={3} adjustsFontSizeToFit
           testID={notice ? 'pairing-notice' : undefined} style={[s.compactTitle, !!notice && s.notice]}>
           {notice ?? copy.scan}
         </Text>}
-        <Pressable accessibilityRole="button" accessibilityLabel={copy.photo} testID="pairing-photo"
-          disabled={opening} accessibilityState={{ disabled: opening, busy: opening }} onPress={photo}
-          style={({ pressed }) => [s.control, s.photo, pressed && s.pressed]}>
-          {opening ? <ActivityIndicator size="small" color="#141519" /> : <Icon name="photo" size={16} color="#141519" />}
-          <Text style={s.photoLabel}>{copy.photo}</Text>
-        </Pressable>
+        {GlassToolbarButton ? <GlassToolbarButton camera caption busy={opening} ink="#FFFFFF" icon={<Icon name="photo" color="#FFFFFF" />}
+          label={copy.photo} testID="pairing-photo" onPress={photo} /> :
+          <Pressable accessibilityRole="button" accessibilityLabel={copy.photo} testID="pairing-photo"
+            disabled={opening} accessibilityState={{ disabled: opening, busy: opening }} onPress={photo}
+            style={({ pressed }) => [s.control, s.photo, pressed && s.pressed]}>
+            {opening ? <ActivityIndicator size="small" color="#141519" /> : <Icon name="photo" size={16} color="#141519" />}
+            <Text style={s.photoLabel}>{copy.photo}</Text>
+          </Pressable>}
       </View>
       {!compact && <View style={s.intro}>
         <Text accessibilityRole="header" style={s.title} maxFontSizeMultiplier={1.35}>{copy.scan}</Text>
@@ -111,11 +116,13 @@ export function PairingScanner({ opening, cameraAvailable, notice, close, photo,
     </View>
     <View style={[s.shade, s.below, { paddingBottom: insets.bottom + (compact ? 8 : 24),
       paddingHorizontal: Math.max(insets.left, insets.right) + 20 }]}>
-      <Pressable accessibilityRole="button" accessibilityLabel={copy.manual} testID="pairing-manual"
-        disabled={opening} onPress={manual} style={({ pressed }) => [s.control, s.manual, pressed && s.pressed]}>
-        <Icon name="keyboard" size={17} color="#fff" />
-        <Text style={s.manualLabel}>{copy.manual}</Text>
-      </Pressable>
+      {GlassToolbarButton ? <GlassToolbarButton camera caption inactive={opening} ink="#FFFFFF" icon={<Icon name="keyboard" color="#FFFFFF" />}
+        label={copy.manual} testID="pairing-manual" onPress={manual} /> :
+        <Pressable accessibilityRole="button" accessibilityLabel={copy.manual} testID="pairing-manual"
+          disabled={opening} onPress={manual} style={({ pressed }) => [s.control, s.manual, pressed && s.pressed]}>
+          <Icon name="keyboard" size={17} color="#fff" />
+          <Text style={s.manualLabel}>{copy.manual}</Text>
+        </Pressable>}
     </View>
   </View>;
 }

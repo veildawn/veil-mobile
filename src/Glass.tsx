@@ -6,9 +6,11 @@ import { Platform, StyleSheet, UIManager, View, type StyleProp, type ViewStyle }
 // Check before loading their JS bindings, which register views at import time.
 const ios = Platform.OS === 'ios' && requireOptionalNativeModule('ExpoGlassEffect')
   ? require('expo-glass-effect') as typeof import('expo-glass-effect') : null;
-const IOSGlass = ios?.isGlassEffectAPIAvailable() && ios.isLiquidGlassAvailable() ? ios.GlassView : null;
-export const GlassButton = IOSGlass && requireOptionalNativeModule('ExpoUI')
-  ? (require('./SwiftButton') as typeof import('./SwiftButton')).SwiftButton : null;
+export const IOSGlass = ios?.isGlassEffectAPIAvailable() && ios.isLiquidGlassAvailable() ? ios.GlassView : null;
+const swift = IOSGlass && requireOptionalNativeModule('ExpoUI')
+  ? require('./SwiftButton') as typeof import('./SwiftButton') : null;
+export const GlassButton = swift?.SwiftButton;
+export const GlassToolbarButton = swift?.SwiftToolbarButton;
 
 const AndroidGlass = Platform.OS === 'android' && UIManager.hasViewManagerConfig('LiquidGlassmorphismView')
   ? (require('react-native-liquid-glassmorphism') as typeof import('react-native-liquid-glassmorphism')).LiquidGlassView

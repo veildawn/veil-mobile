@@ -43,7 +43,9 @@ npm test
 npm run export:mobile
 ```
 
-iOS 26 及以上使用 `@expo/ui` 原生按钮，导航控件、菜单和会话输入框使用 `expo-glass-effect`。低版本 iOS 保留纯色背景。Android 使用 [react-native-liquid-glassmorphism](https://github.com/himanshu-lal4/react-native-liquid-glassmorphism)，Android 13 及以上支持折射，Android 12 使用模糊，更早版本使用半透明底色。运行 `npm run android` 构建包含原生组件的应用。Android 版 Expo Go 使用纯色控件。
+iOS 使用 `@expo/ui` 的 SwiftUI 底部弹窗。iOS 26 及以上使用原生玻璃按钮，交互式标题和输入框使用 `expo-glass-effect`。低版本 iOS 的按钮和输入框使用纯色背景。顶部工具栏和消息操作图标由 `react-native-svg` 绘制，旧开发包需重新构建才能显示新图标。
+
+Android 使用 [react-native-liquid-glassmorphism](https://github.com/himanshu-lal4/react-native-liquid-glassmorphism)，Android 13 及以上支持折射，Android 12 使用模糊，更早版本使用半透明底色。运行 `npm run android` 构建包含原生组件的应用。Android 版 Expo Go 使用纯色控件。
 
 ### iOS 原生构建
 

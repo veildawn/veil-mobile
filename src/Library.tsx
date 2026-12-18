@@ -5,8 +5,9 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  Button, EmptyState, Icon, IconButton, LoadingRows, Menu, MenuItem, NavBar, Notice, shared, target, useUI,
+  Button, EmptyState, Icon, IconButton, InputSurface, LoadingRows, Menu, MenuItem, NavBar, Notice, shared, target, useUI,
 } from './chrome';
+import { IOSGlass } from './Glass';
 import { NewConversation } from './Models';
 import { watchAccess } from './live';
 import { ConnectionForm } from './Connect';
@@ -197,6 +198,14 @@ export function Threads({ navigation, route }: Page<'Threads'>) {
     void transport?.listHosts().then(setHosts).catch(() => {});
   }
   const multi = hosts.length > 1;
+  const activeFilter = filter !== 'all' && <Pressable accessibilityRole="button" onPress={() => setFilter('all')}
+    style={[shared.bar, s.filter]} accessibilityLabel={copy[filter] + ', ' + copy.clearFilter}>
+    <Text style={[shared.meta, { color: t.ink }]}>{copy[filter]} · {rows.length}</Text>
+    <Icon name="clear" size={14} color={t.secondary} />
+  </Pressable>;
+  const filterButton = <IconButton name="filter" raised={!!IOSGlass} label={copy.filter} size={17}
+    color={filter === 'all' ? t.secondary : t.ink}
+    onPress={() => { Keyboard.dismiss(); setFiltering(true); }} testID="thread-filter" />;
 
   return <SafeAreaView style={shared.flex} edges={['top', 'left', 'right']}>
     <View style={shared.boundary}>
@@ -204,20 +213,18 @@ export function Threads({ navigation, route }: Page<'Threads'>) {
         onTitlePress={multi ? switchMac : undefined}
         right={<IconButton name="refresh" label={copy.refresh} onPress={reload} busy={loading}
           size={16} raised testID="threads-refresh" />} />
-      {(threads.length > 0 || !!query) && <View style={[s.search, { backgroundColor: t.paper }]}>
-        <Icon name="search" size={17} color={t.secondary} />
-        <TextInput style={[s.searchInput, { color: t.ink }]} value={query} placeholder={copy.search}
-          onChangeText={setQuery} testID="thread-search" placeholderTextColor={t.secondary} accessibilityLabel={copy.search}
-          selectionColor={t.ink} autoCapitalize="none" autoCorrect={false} returnKeyType="search" />
-        {!!query && <IconButton name="clear" label={copy.clear} size={17} color={t.secondary} onPress={() => setQuery('')} />}
-        <IconButton name="filter" label={copy.filter} size={17} color={filter === 'all' ? t.secondary : t.ink}
-          onPress={() => { Keyboard.dismiss(); setFiltering(true); }} testID="thread-filter" />
+      {(threads.length > 0 || !!query) && <View style={s.searchRow}>
+        <InputSurface style={s.search}>
+          <Icon name="search" size={17} color={t.secondary} />
+          <TextInput style={[s.searchInput, { color: t.ink }]} value={query} placeholder={copy.search}
+            onChangeText={setQuery} testID="thread-search" placeholderTextColor={t.secondary} accessibilityLabel={copy.search}
+            selectionColor={t.ink} autoCapitalize="none" autoCorrect={false} returnKeyType="search" />
+          {!!query && <IconButton name="clear" label={copy.clear} size={17} color={t.secondary} onPress={() => setQuery('')} />}
+          {!IOSGlass && filterButton}
+        </InputSurface>
+        {!!IOSGlass && filterButton}
       </View>}
-      {filter !== 'all' && <Pressable accessibilityRole="button" onPress={() => setFilter('all')}
-        style={[shared.bar, s.filter]} accessibilityLabel={copy[filter] + ', ' + copy.clearFilter}>
-        <Text style={[shared.meta, { color: t.ink }]}>{copy[filter]} · {rows.length}</Text>
-        <Icon name="clear" size={14} color={t.secondary} />
-      </Pressable>}
+      {activeFilter && IOSGlass ? <IOSGlass isInteractive style={s.filterGlass}>{activeFilter}</IOSGlass> : activeFilter}
       <FlatList data={rows} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
         keyExtractor={item => item.key} contentContainerStyle={[s.content, { paddingBottom: bottom + 20 }]}
         refreshControl={<RefreshControl refreshing={loading && threads.length > 0} onRefresh={reload}
@@ -332,11 +339,12 @@ export function Threads({ navigation, route }: Page<'Threads'>) {
 }
 
 const s = StyleSheet.create({
-  homeBar: { flexDirection: 'row', alignItems: 'center', minHeight: 68, paddingLeft: 20, paddingRight: 13 },
+  homeBar: { flexDirection: 'row', alignItems: 'center', minHeight: 68, paddingLeft: 20, paddingRight: IOSGlass ? 16 : 13 },
   section: { fontWeight: '500', paddingTop: 18, paddingBottom: 5 },
   content: { flexGrow: 1, paddingHorizontal: 18, paddingBottom: 20 },
   row: { borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center' },
-  filter: { minHeight: target, paddingHorizontal: 20 },
+  filterGlass: { borderRadius: 22, alignSelf: 'flex-start', marginLeft: 16, marginTop: 8 },
+  filter: { minHeight: target, paddingHorizontal: IOSGlass ? 14 : 20 },
   heading: { paddingTop: 9, paddingHorizontal: 3 },
   headingText: { flexShrink: 1, fontSize: 19, fontWeight: '700', lineHeight: 26 },
   projectName: { fontSize: 16, fontWeight: '500' },
@@ -362,7 +370,7 @@ const s = StyleSheet.create({
     borderRadius: 10, paddingHorizontal: 5, overflow: 'hidden' },
   pressed: { opacity: 0.5 },
   note: { marginTop: 3 },
-  search: { flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 16, marginHorizontal: 16,
-    paddingLeft: 14, marginTop: 8, marginBottom: 2 },
+  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 16, marginTop: 8, marginBottom: 2 },
+  search: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 16, paddingLeft: 14 },
   searchInput: { flex: 1, minHeight: target, fontSize: 16, paddingVertical: 10, paddingRight: 12 },
 });

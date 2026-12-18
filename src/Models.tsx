@@ -104,7 +104,7 @@ export function ModelMenu({ host, selection, chosen, canChange, choose, close }:
   const provider = providers?.find(p => p.id === selection.instanceId);
   const current = selection.model || provider?.models?.find(m => m.isDefault)?.id;
   const models = provider?.models ?? [];
-  return <Menu title={copy.modelQuota} subtitle={host.name} close={close}>
+  return <Menu expandable title={copy.modelQuota} subtitle={host.name} close={close}>
     {!providers ? <ActivityIndicator /> : !provider ? <Notice message={copy.noModels} retry={reload} /> : <>
       {provider.capabilities?.accountUsage ? <Quota host={host} instance={provider.id} /> :
         <Text style={[s.inset, shared.meta, { color: t.secondary }]}>{copy.quotaMissing}</Text>}
@@ -157,7 +157,7 @@ export function NewConversation({ host, project, close, open }: MenuProps & {
     } catch { setFailed(true); }
     finally { locked.current = false; setBusy(false); }
   }
-  return <Menu title={copy.newThread} subtitle={project.name} close={() => { if (!locked.current) close(); }}
+  return <Menu expandable busy={busy} title={copy.newThread} subtitle={project.name} close={() => { if (!locked.current) close(); }}
     footer={<View style={[s.inset, s.form]}>
       {failed && <Notice message={copy.createFailed} />}
       <Button label={copy.create} testID="create-thread" disabled={!selected} busy={busy} onPress={() => void create()} />
@@ -167,7 +167,7 @@ export function NewConversation({ host, project, close, open }: MenuProps & {
       <Text style={[s.heading, { color: t.ink }]}>{copy.model}</Text>
     </View>
     {!providers ? <ActivityIndicator /> : !options.length ? <Notice message={copy.noModels} retry={reload} /> :
-      options.map(({ provider, model, key }) => <MenuItem key={key} selected={key === selected?.key}
+      options.map(({ provider, model, key }) => <MenuItem keepOpen key={key} selected={key === selected?.key}
         label={model.displayName || model.id} detail={!multipleProviders ? undefined :
           providers.filter(p => p.driver === provider.driver).length > 1 ?
           provider.driver + ' · ' + provider.id.slice(-6) : provider.driver} leading={<Agent driver={provider.driver} />}

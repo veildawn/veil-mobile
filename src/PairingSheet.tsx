@@ -7,7 +7,7 @@ import {
   StyleSheet, Text, TextInput, useWindowDimensions, View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Icon, IconButton, shared, target, useUI } from './chrome';
+import { Button, Icon, IconButton, InputSurface, shared, target, useUI } from './chrome';
 import { maxPairingCharacters, pairingRoute, pairingScene, readPairingQR, readPairingText } from './pairing';
 import { PairingArtwork } from './PairingArtwork';
 import { PairingScanner } from './PairingScanner';
@@ -272,7 +272,7 @@ export function PairingSheet({
               onPress={() => { setFingerprint(undefined); retryFingerprint(n => n + 1); }} />
           </View>}
         </View>
-        {manual && !busy && <View style={[s.inputRow, { backgroundColor: t.paper, borderColor: t.line }]}>
+        {manual && !busy && <InputSurface style={s.inputRow} fallback={{ borderWidth: StyleSheet.hairlineWidth, borderColor: t.line }}>
           <TextInput testID="pairing-code" accessibilityLabel={copy.pairingField}
             placeholder={copy.pairingField} placeholderTextColor={t.secondary} selectionColor={t.ink}
             style={[s.field, { color: t.ink }]} value={text} editable={!opening}
@@ -284,7 +284,7 @@ export function PairingSheet({
             disabled={!!opening} onPress={() => void paste()}>
             <Text style={[shared.meta, { color: t.ink, fontWeight: '600' }]}>{copy.paste}</Text>
           </Pressable>
-        </View>}
+        </InputSurface>}
         {notice && <Text accessibilityLiveRegion="polite" testID="pairing-notice"
           style={[shared.meta, s.centerText, { color: notice.kind === 'error' ? t.danger : t.secondary }]}>
           {notice.text}
@@ -307,12 +307,14 @@ export function PairingSheet({
                 <Icon name={advanced ? 'up' : 'down'} size={11} color={t.secondary} />
               </Pressable>
               {advanced && <>
-                <TextInput testID="connection-address" accessibilityLabel={copy.address}
-                  style={[s.field, s.override, { backgroundColor: t.paper, color: t.ink }]}
-                  value={address} editable={!opening} onChangeText={value => { setAddress(value); setNotice(undefined); }}
-                  autoCorrect={false} autoComplete="off" autoCapitalize="none" keyboardType="url"
-                  placeholder={copy.fromCode} placeholderTextColor={t.secondary}
-                  clearButtonMode="while-editing" returnKeyType="done" />
+                <InputSurface style={s.addressRow}>
+                  <TextInput testID="connection-address" accessibilityLabel={copy.address}
+                    style={[s.field, s.override, { color: t.ink }]}
+                    value={address} editable={!opening} onChangeText={value => { setAddress(value); setNotice(undefined); }}
+                    autoCorrect={false} autoComplete="off" autoCapitalize="none" keyboardType="url"
+                    placeholder={copy.fromCode} placeholderTextColor={t.secondary}
+                    clearButtonMode="while-editing" returnKeyType="done" />
+                </InputSurface>
                 <Text style={[shared.meta, { color: t.secondary }]}>{copy.addressHelp}</Text>
               </>}
             </>}
@@ -341,14 +343,15 @@ const s = StyleSheet.create({
   entry: { justifyContent: 'flex-end', paddingBottom: 12 },
   advanced: { alignSelf: 'center' },
   footer: { flexGrow: 1, paddingTop: 12, justifyContent: 'flex-end' },
-  override: { borderRadius: 16, paddingHorizontal: 14, paddingVertical: 12, flex: 0 },
+  addressRow: { borderRadius: 16, justifyContent: 'center' },
+  override: { paddingHorizontal: 16, paddingVertical: 12, flex: 0 },
   container: { width: '100%', maxWidth: 492, alignSelf: 'center', paddingHorizontal: 24, paddingBottom: 24, gap: 12 },
   intro: { alignItems: 'center', gap: 9, marginTop: 14, marginBottom: 16 },
   title: { fontSize: 23, fontWeight: '600', letterSpacing: -0.45, textAlign: 'center', marginTop: 5 },
   help: { fontSize: 15, lineHeight: 22 },
   centerText: { textAlign: 'center' },
   touch: { minHeight: target, minWidth: target, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
-  inputRow: { flexDirection: 'row', alignItems: 'center', borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 4 },
+  inputRow: { flexDirection: 'row', alignItems: 'center', borderRadius: 16, padding: 4 },
   field: { flex: 1, minHeight: 48, fontSize: 16, paddingHorizontal: 10 },
   retry: { alignSelf: 'stretch', marginTop: 16 },
   fingerprint: { width: '100%', maxWidth: 268, marginVertical: 10, borderRadius: 15, padding: 15, gap: 4 },

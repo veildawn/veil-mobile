@@ -4,21 +4,22 @@ import { memo, useEffect, useMemo, useRef, useState, type ComponentRef, type Rea
 import {
   AccessibilityInfo, ActivityIndicator, Alert, findNodeHandle, Linking, Pressable, ScrollView, Share, StyleSheet, Text, View,
 } from 'react-native';
-import { Icon, IconButton, Menu, MenuItem, shared, target, useUI } from './chrome';
+import { Icon, Menu, MenuItem, shared, target, useUI } from './chrome';
+import { MessageAction } from './MessageAction';
 import { diffLines, markdown, safeLink } from './message';
 import type { TimelineRow } from './timeline';
 import { Activity, EventRow, MessageExtras, Outcome } from './Activity';
 
-export function CopyButton({ text }: { text: string }) {
-  const { t, copy } = useUI();
+export function CopyButton({ text, standalone }: { text: string; standalone?: boolean }) {
+  const { copy } = useUI();
   const [copied, setCopied] = useState(false);
   useEffect(() => {
     if (!copied) return;
     const timer = setTimeout(() => setCopied(false), 1600);
     return () => clearTimeout(timer);
   }, [copied]);
-  return <IconButton name={copied ? 'check' : 'copy'} label={copied ? copy.copied : copy.copy}
-    size={17} color={copied ? t.addition : t.secondary} onPress={async () => {
+  return <MessageAction standalone={standalone} name={copied ? 'check' : 'copy'} label={copied ? copy.copied : copy.copy}
+    onPress={async () => {
       try {
         await Clipboard.setStringAsync(text);
         setCopied(true);
@@ -44,7 +45,7 @@ function CodeBlock({ language, text }: { language?: string; text: string }) {
         </Text>}
         <Icon name={open ? 'up' : 'down'} size={12} color={t.secondary} />
       </Pressable>
-      <CopyButton text={text} />
+      <CopyButton standalone text={text} />
     </View>
     {open && <ScrollView horizontal contentContainerStyle={s.codePadding}
       style={{ backgroundColor: t.paper, borderColor: t.line, borderTopWidth: StyleSheet.hairlineWidth }}>
@@ -166,10 +167,10 @@ export const MessageBody = memo(function MessageBody({ message, quote, reuse }: 
     </View> : <Outcome message={message} />}
     {!!message.text && message.item?.status !== 'ITEM_STATUS_IN_PROGRESS' && <View style={s.actions}>
       <CopyButton text={message.text} />
-      {quote && <IconButton name="quote" size={17} color={t.secondary} label={copy.quote}
+      {quote && <MessageAction name="quote" label={copy.quote}
         onPress={() => quote(message.text)} />}
       <View ref={share} collapsable={false}>
-        <IconButton name="share" size={18} color={t.secondary} label={copy.share}
+        <MessageAction name="share" label={copy.share}
           onPress={() => void Share.share({ message: message.text }, { anchor: findNodeHandle(share.current) ?? undefined }).catch(() => Alert.alert(copy.shareFailed))} />
       </View>
     </View>}
@@ -201,5 +202,5 @@ const s = StyleSheet.create({
   codeHeading: { fontWeight: '600', flex: 1 },
   codePadding: { paddingHorizontal: 14, paddingVertical: 12 },
   pre: { fontSize: 14, lineHeight: 22 },
-  actions: { flexDirection: 'row', marginTop: 6, marginLeft: -12, gap: 3 },
+  actions: { flexDirection: 'row', alignSelf: 'flex-start', marginStart: -8 },
 });

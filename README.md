@@ -44,7 +44,9 @@ npm test
 npm run export:mobile
 ```
 
-On iOS 26 and later, the app uses `@expo/ui` buttons and `expo-glass-effect` for navigation controls, menus and the message composer. Earlier iOS versions keep solid surfaces. Android builds use [react-native-liquid-glassmorphism](https://github.com/himanshu-lal4/react-native-liquid-glassmorphism) for refraction on Android 13+, blur on Android 12 and tinted surfaces on older versions. Run `npm run android` to build the native module. Expo Go on Android shows solid controls.
+On iOS, menus use SwiftUI bottom sheets from `@expo/ui`. iOS 26 and later use native glass buttons and `expo-glass-effect` for interactive titles and text fields. Earlier iOS versions keep solid buttons and fields. Rebuild existing development clients to include `react-native-svg` for the toolbar and message actions.
+
+Android builds use [react-native-liquid-glassmorphism](https://github.com/himanshu-lal4/react-native-liquid-glassmorphism) for refraction on Android 13+, blur on Android 12 and tinted surfaces on older versions. Run `npm run android` to build the native module. Expo Go on Android shows solid controls.
 
 ### Native iOS build
 
