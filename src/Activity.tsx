@@ -3,6 +3,8 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-nati
 import { Icon, shared, target, useUI, type IconName } from './chrome';
 import { strings, type Copy } from './copy';
 import { CommandDetail, ViewedImages } from './ActivityDetail';
+import { activitySummary } from './activitySummary';
+import { agentSwitch } from './agentSwitch';
 import { isImageView } from './timeline';
 import { ThinkingOrb } from './ThinkingOrb';
 import { timelineCopy } from './timelineCopy';
@@ -18,19 +20,12 @@ function descriptor(message: VeilMessage, copy: Copy): [IconName, string] {
     case 'ITEM_KIND_WEB_SEARCH': return ['relay', copy.web];
     case 'ITEM_KIND_PLAN': return ['task', copy.plan];
     case 'ITEM_KIND_ERROR': return ['warning', copy.error];
-    case 'ITEM_KIND_AGENT_SWITCH':
-      return ['switch', item.notice?.code === 'context.sync' ? copy.contextSync :
-        item.notice?.code === 'model.switched' ? copy.modelSwitch : copy.switch];
     default: return ['info', copy.notice];
   }
 }
 
 function noticeText(message: VeilMessage, copy: Copy) {
-  const item = message.item, args = item?.notice?.args;
-  if (message.role === 'switch') {
-    return [args?.from, args?.to].map(driver => driver === 'codex' ? 'Codex' :
-      driver === 'claude' ? 'Claude' : driver).filter(Boolean).join(' → ');
-  }
+  const item = message.item;
   const code = message.role === 'error' ? item?.error?.code : item?.notice?.code;
   if (!code) return undefined;
   const suffix = item?.status === 'ITEM_STATUS_IN_PROGRESS' ? 'in_progress' :
@@ -51,6 +46,10 @@ function details(message: VeilMessage, copy: Copy) {
 }
 
 export function transcriptLine(message: VeilMessage, copy: Copy) {
+  if (message.role === 'switch') {
+    const { title, summary, handoff } = agentSwitch(message, copy);
+    return [title, summary, handoff].filter(Boolean).join('\n');
+  }
   const item = message.item;
   const label = message.role === 'user' ? copy.you :
     message.role === 'assistant' ? copy.assistant : descriptor(message, copy)[1];
@@ -171,29 +170,7 @@ export function ActivityStep({ message }: { message: VeilMessage }) {
   </View>;
 }
 
-function activityLabel(message: VeilMessage, count: number, copy: Copy) {
-  const item = message.item;
-  const running = item?.status === 'ITEM_STATUS_IN_PROGRESS';
-  const done = !item?.status || item.status === 'ITEM_STATUS_COMPLETED';
-  if (isImageView(message)) {
-    if (running) return copy.viewingImage;
-    if (!done) return copy.image;
-    return count === 1 ? copy.viewedOne : copy.viewedMany.replace('{n}', String(count));
-  }
-  if (item?.kind === 'ITEM_KIND_COMMAND') {
-    if (running) return copy.runningCommand;
-    if (count > 1) return copy.ranMany.replace('{n}', String(count));
-    const line = item.command?.command?.trim().split('\n')[0];
-    if (!done) return line || copy.command;
-    const ms = Number(item.command?.durationMs);
-    const elapsed = ms > 0 ? copy.elapsed.replace('{n}', String(Math.max(0.1, Math.round(ms / 100) / 10))) : '';
-    return (line ? copy.ran + ' ' + line : copy.ranOne) + elapsed;
-  }
-  const name = item?.toolCall?.tool || descriptor(message, copy)[1];
-  return count === 1 ? name : name + ' · ' + count;
-}
-
-export function Activity({ messages, nested = false }: { messages: VeilMessage[]; nested?: boolean }) {
+export function Activity({ messages }: { messages: VeilMessage[] }) {
   const { copy, t } = useUI();
   const { open, toggle } = useDisclosure();
   const message = messages[0]!;
@@ -201,37 +178,48 @@ export function Activity({ messages, nested = false }: { messages: VeilMessage[]
   const image = isImageView(message);
   const command = item?.kind === 'ITEM_KIND_COMMAND';
   const running = item?.status === 'ITEM_STATUS_IN_PROGRESS';
-  const reasoning = item?.kind === 'ITEM_KIND_REASONING';
-  const thinking = running && reasoning;
+  const thinking = running && item?.kind === 'ITEM_KIND_REASONING';
   const changes = messages.flatMap(m => m.item?.status === 'ITEM_STATUS_COMPLETED' ? m.item.fileChanges ?? [] : []);
-  const grouped = command && messages.length > 1;
-  const label = activityLabel(message, messages.length, copy);
+  const summary = activitySummary(message, messages.length, copy);
+  const [icon, fallback] = descriptor(message, copy);
+  const name = item?.toolCall?.tool || fallback;
+  const count = String(messages.length);
   const showImages = image && (!item?.status || item.status === 'ITEM_STATUS_COMPLETED');
+  const imageLabel = running ? copy.viewingImage : !showImages ? copy.image :
+    messages.length === 1 ? copy.viewedOne : copy.viewedMany.replace('{n}', count);
+  const label = image ? imageLabel : summary?.label ??
+    (messages.length === 1 ? name : name + ' ' + copy.times.replace('{n}', count));
+  const expandable = command || showImages || messages.some(m => m.text.trim() || m.item?.textTruncated ||
+    m.item?.fileChanges?.length || m.item?.toolCall?.subagent || m.item?.attachments?.length || m.item?.historyAnswers?.length);
+  const heading = <>
+    {thinking ? <ThinkingOrb /> :
+      <Icon name={image ? 'photos' : summary?.icon ?? icon} size={17} color={t.activityIcon} />}
+    <Text numberOfLines={expandable ? 1 : undefined} style={[shared.body, s.summaryText, { color: t.activity }]}>{label}</Text>
+    {!open && !!changes.length && <Text style={[shared.small, { color: t.addition }]}>
+      +{changes.reduce((n, file) => n + (file.additions ?? 0), 0)}
+      <Text style={{ color: t.danger }}>  −{changes.reduce((n, file) => n + (file.deletions ?? 0), 0)}</Text>
+    </Text>}
+    {!running && <Outcome message={message} />}
+    {running && !thinking && !command && !image && <ActivityIndicator size="small" color={t.secondary} />}
+  </>;
+  if (!expandable) return <View style={s.summary}>{heading}</View>;
   return <View>
     <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
       accessibilityHint={open ? copy.collapse : copy.expand}
-      testID={(nested ? 'toggle-command-' : 'toggle-activity-') + message.id}
+      testID={'toggle-activity-' + message.id}
       onPress={toggle} style={({ pressed }) => [s.summary, pressed && { backgroundColor: t.tint }]}>
-      {thinking ? <ThinkingOrb /> :
-        <Icon name={image ? 'photos' : descriptor(message, copy)[0]} size={17} color={t.activity} />}
-      <Text numberOfLines={1} style={[shared.body, s.summaryText, { color: t.activity }]}>{label}</Text>
-      {!open && !!changes.length && <Text style={[shared.small, { color: t.addition }]}>
-        +{changes.reduce((n, file) => n + (file.additions ?? 0), 0)}
-        <Text style={{ color: t.danger }}>  −{changes.reduce((n, file) => n + (file.deletions ?? 0), 0)}</Text>
-      </Text>}
-      {!running && <Outcome message={message} />}
-      {running && !thinking && !command && !image && <ActivityIndicator size="small" color={t.secondary} />}
-      <DisclosureArrow open={open} color={open ? t.secondary : t.activity} />
+      {heading}
+      <DisclosureArrow open={open} color={open ? t.secondary : t.activityIcon} />
     </Pressable>
-    {open && <View style={[s.branch, { borderColor: t.line }, !grouped && s.detail]}>
-      {grouped ? messages.map(m => <Activity key={m.id} messages={[m]} nested />) :
-        command ? <CommandDetail message={message} /> :
+    {open && <View style={s.detail}>
+      {command ? <CommandDetail messages={messages} /> :
         showImages ? <ViewedImages messages={messages} /> :
-        reasoning ? <>
-          {!!message.text && <Text selectable style={[shared.meta, { color: t.secondary }]}>{message.text}</Text>}
-          <MessageExtras message={message} />
-        </> :
-        messages.map(m => <ActivityStep key={m.id} message={m} />)}
+        messages.map(m => m.item?.toolCall?.subagent || m.item?.fileChanges?.length ?
+          <ActivityStep key={m.id} message={m} /> :
+          <View key={m.id} style={s.indent}>
+            {!!m.text && <Text selectable style={[shared.meta, { color: t.secondary }]}>{m.text}</Text>}
+            <MessageExtras message={m} />
+          </View>)}
     </View>}
   </View>;
 }
@@ -241,8 +229,7 @@ const s = StyleSheet.create({
   track: { height: 3, borderRadius: 2 },
   planBody: { marginTop: 13, gap: 10, paddingBottom: 3 },
   summary: { flexDirection: 'row', alignItems: 'center', minHeight: 32, paddingVertical: 4, paddingHorizontal: 6, marginHorizontal: -6, borderRadius: 9, gap: 6 },
-  summaryText: { flexShrink: 1, marginLeft: 3 },
-  branch: { borderLeftWidth: StyleSheet.hairlineWidth, marginLeft: 8, paddingLeft: 15 },
+  summaryText: { flexShrink: 1, marginLeft: 5 },
   detail: { marginVertical: 5, gap: 10 },
   step: { gap: 4 },
   strong: { fontWeight: '600', fontSize: 15 },

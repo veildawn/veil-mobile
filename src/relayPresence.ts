@@ -5,17 +5,17 @@ export type VisibleHost = Pick<PairedHost, 'id' | 'mode' | 'address'>;
 type State = 'relay' | 'offline' | 'probe';
 type Batch = { ids: string[]; stop: () => void };
 
-// Missing rows carry no status. Only the new native feed can request a peer
-// check for a dual-route Mac with a candidate on the phone's local network.
+// Missing rows carry no status. Only the relay feed can request a peer check
+// for a dual-route Mac with a candidate on the phone's local network.
 export function relayPresence(transport: RelayTransport | null, changed: () => void) {
   const batches = new Map<string, Batch>();
   const states = new Map<string, State>();
 
   function start(ids: string[]) {
-    const startFeed = transport?.startRelayPresence?.bind(transport);
-    const read = transport?.nextRelayPresence?.bind(transport);
-    const end = transport?.endThread?.bind(transport);
-    if (!startFeed || !read || !end) return;
+    if (!transport) return;
+    const startFeed = transport.startRelayPresence.bind(transport);
+    const read = transport.nextRelayPresence.bind(transport);
+    const end = transport.endThread.bind(transport);
     let stopped = false, failures = 0, id: string | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
 

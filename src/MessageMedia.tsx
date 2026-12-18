@@ -58,7 +58,7 @@ export function FullImage({ item, thumbnail, uri, close }: {
             source={{ uri: original }} accessibilityLabel={copy.image} onLoad={() => setLoaded(original)} onError={file.fail} />}
         </View>
       </ScrollView>
-      {!uri && !file.allowed ? <ErrorRow label={copy.allowMedia} /> :
+      {!uri && !file.allowed ? <ErrorRow label={copy.mediaFailed} /> :
         file.failed ? <ErrorRow label={copy.missingImage} retry={file.retry} /> :
         (!original || original !== loaded) && <ActivityIndicator style={s.note} color={t.secondary} />}
     </SafeAreaView>
@@ -127,7 +127,7 @@ export function MessageMedia({ item, media, pending }: { item: string; media: Me
   const title = label || copy[kind];
   const uri = remote && requested ? target : file.uri;
   if (pending) return <Text style={[shared.meta, { color: t.secondary }]}>{title}</Text>;
-  if (!remote && !file.allowed) return <ErrorRow label={title + ' · ' + copy.allowMedia} />;
+  if (!remote && !file.allowed) return <ErrorRow label={title + ' · ' + copy.mediaFailed} />;
   if (file.failed) return <ErrorRow label={title + ' · ' + copy.mediaFailed} retry={file.retry} />;
   if (!requested && (remote || kind !== 'image')) {
     return <Pressable accessibilityRole="button" onPress={() => setRequested(true)}

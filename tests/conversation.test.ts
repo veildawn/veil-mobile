@@ -8,7 +8,7 @@ import { initialHost, refreshMessages } from '../src/state.ts';
 import type { ConversationPage, VeilMessage } from '../src/transport.ts';
 
 test('only the first successful device load may open a single Mac automatically', () => {
-  const mac = { id: 'a', name: 'Mac', canSend: false };
+  const mac = { id: 'a', name: 'Mac', canSend: false, singleThread: false };
   assert.equal(initialHost([], true), undefined);
   assert.equal(initialHost([mac], true), mac);
   assert.equal(initialHost([mac], false), undefined);

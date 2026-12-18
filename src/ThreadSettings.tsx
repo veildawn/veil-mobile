@@ -32,7 +32,7 @@ export function PermissionMenu({ host, instance, mode, close, save, busy }: Sett
   const [help, setHelp] = useState(false);
   function choose(value: string) {
     if (value === mode) return close();
-    if (!host.canManage) return Alert.alert(copy.permissions, copy.manageOnMac);
+    if (!host.canSend) return close();
     if (value !== 'RUNTIME_MODE_FULL_ACCESS') return save(value);
     Alert.alert(copy.fullPrompt, copy.fullWarning, [
       { text: copy.cancel, style: 'cancel' },

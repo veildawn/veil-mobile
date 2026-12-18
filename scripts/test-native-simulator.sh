@@ -91,7 +91,7 @@ sandbox="$(xcrun simctl get_app_container "$sim" "$bundle" data)"
 proof="$sandbox/Documents/fixture"
 mkdir -p "$proof"
 fixture="/tmp/veil-simulator-$(uuidgen | cut -c1-8)"
-"$host_fixture" "$VEIL_LINK" --simulator "$fixture" > "$b/fixture.log" 2>&1 &
+VEIL_TEST_REQUESTS=1 "$host_fixture" "$VEIL_LINK" --simulator "$fixture" > "$b/fixture.log" 2>&1 &
 host_pid=$!
 for j in {1..100}; do [[ -s "$fixture/invite" ]] && break; sleep 0.1; done
 if [[ ! -s "$fixture/invite" ]]; then echo 'Local host fixture did not start.' >&2; cat "$b/fixture.log" >&2; exit 1; fi

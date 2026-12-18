@@ -1,11 +1,12 @@
 import { refreshMessages } from './state.ts';
+import { openRequests, type RuntimeRequest } from './requests.ts';
 import type { ConversationPage, VeilMessage, VPItem } from './transport.ts';
 
 type Summary = { pinned?: boolean; selection?: import('./modelCatalog.ts').Selection; workMode?: string; runtimeMode?: string; driver?: string; id: string; title?: string; lifecycle?: string; status?: string; pendingRequests?: number };
-type VPPage = { items?: VPItem[]; hasMoreBefore?: boolean; thread?: Summary };
+type VPPage = { items?: VPItem[]; hasMoreBefore?: boolean; thread?: Summary; requests?: RuntimeRequest[] };
 type Delta = VPPage & { appends?: { itemId: string; text?: string; replace?: boolean }[] };
 export type Update = { snapshot?: VPPage; delta?: Delta };
-export type Timeline = ConversationPage & { thread?: Summary };
+export type Timeline = ConversationPage & { thread?: Summary; requests?: RuntimeRequest[] };
 
 function role(item: VPItem): VeilMessage['role'] {
   switch (item.kind) {
@@ -45,12 +46,13 @@ export function applyUpdate(current: Timeline, update: Update, id: string): Time
     if (update.snapshot.thread?.id !== id) return current;
     const page = readPage(update.snapshot, id);
     const history = refreshMessages(current, page, !!page.olderCursor);
-    return { ...history, thread: update.snapshot.thread };
+    return { ...history, thread: update.snapshot.thread, requests: openRequests(id, [], update.snapshot.requests) };
   }
   const delta = update.delta;
   if (!delta || (delta.thread && delta.thread.id !== id)) return current;
   const thread = delta.thread ?? current.thread;
-  if (!delta.items?.length && !delta.appends?.length) return { ...current, thread };
+  const requests = openRequests(id, current.requests ?? [], delta.requests);
+  if (!delta.items?.length && !delta.appends?.length) return { ...current, thread, requests };
   const byId = new Map(current.messages.map(m => [m.id, m]));
   let reorder = false;
   for (const item of delta.items ?? []) {
@@ -70,7 +72,7 @@ export function applyUpdate(current: Timeline, update: Update, id: string): Time
   }
   const messages = Array.from(byId.values());
   if (reorder) messages.sort((a, b) => compare(a.item?.ordinal ?? '0', b.item?.ordinal ?? '0'));
-  return { ...current, messages, thread };
+  return { ...current, messages, thread, requests };
 }
 
 export function isImageView(message: VeilMessage) {
@@ -87,7 +89,10 @@ function sameActivity(a: VeilMessage, b: VeilMessage) {
   if (first.kind === 'ITEM_KIND_TOOL_CALL') {
     return first.toolCall?.tool === next.toolCall?.tool || (isImageView(a) && isImageView(b));
   }
-  return first.kind !== 'ITEM_KIND_REASONING';
+  // The host may redact different shell invocations to the same executable.
+  // Keep each output individually accessible within that one summary.
+  if (first.kind === 'ITEM_KIND_COMMAND') return first.command?.command === next.command?.command;
+  return first.kind === 'ITEM_KIND_FILE_CHANGE';
 }
 
 export type TimelineRow = VeilMessage & { activity?: VeilMessage[] };

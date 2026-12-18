@@ -1,20 +1,21 @@
-import type { LiveTransport, PairedHost, VeilHostTransport } from './transport.ts';
+import type { Library, LiveTransport, PairedHost, ThreadState, VeilHostTransport, VeilThread } from './transport.ts';
 import type { Update } from './timeline.ts';
 
 // A paired Mac closes only the affected device's VP sessions when access
 // changes. Reopen to receive the new grant, including when the list is empty.
+type AccessTransport = Pick<VeilHostTransport, 'subscribeAccess' | 'waitForAccessChange' | 'endThread' | 'listHosts'>;
+
 export function watchAccess(
-  transport: VeilHostTransport, host: string, deliver: (current: PairedHost) => void,
+  transport: AccessTransport, host: string, deliver: (current: PairedHost) => void,
 ) {
   let stopped = false, subscription: string | undefined, retries = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
   function close() {
     const id = subscription;
     subscription = undefined;
-    if (id) void transport.endThread?.(id).catch(() => {});
+    if (id) void transport.endThread(id).catch(() => {});
   }
   async function connect() {
-    if (!transport.subscribeAccess || !transport.waitForAccessChange || !transport.endThread) return;
     try {
       const id = await transport.subscribeAccess(host);
       subscription = id;
@@ -41,6 +42,17 @@ export function watchConversation(
   transport: LiveTransport, host: string, thread: string,
   deliver: (update: Update) => void, disconnected: () => void,
 ) {
+  return watchStream(transport, () => transport.subscribeThread(host, thread), async (id, initial) => {
+    const update: Update = JSON.parse(await transport.nextThreadUpdate(id));
+    if (initial && update.snapshot?.thread?.id !== thread) throw new Error('Expected a thread snapshot');
+    return update;
+  }, deliver, disconnected);
+}
+
+function watchStream<T>(
+  transport: Pick<LiveTransport, 'endThread'>, open: () => Promise<string>,
+  read: (id: string, initial: boolean) => Promise<T>, deliver: (update: T) => void, disconnected?: () => void,
+) {
   let stopped = false, subscription: string | undefined, retries = 0;
   let retry: ReturnType<typeof setTimeout> | undefined;
   function close() {
@@ -50,15 +62,13 @@ export function watchConversation(
   }
   async function connect() {
     try {
-      const id = await transport.subscribeThread(host, thread);
+      const id = await open();
       subscription = id;
       if (stopped) return close();
       let ready = false;
       while (!stopped) {
-        const raw = await transport.nextThreadUpdate(id);
+        const update = await read(id, !ready);
         if (stopped) break;
-        const update: Update = JSON.parse(raw);
-        if (!ready && update.snapshot?.thread?.id !== thread) throw new Error('Expected a thread snapshot');
         ready = true;
         retries = 0;
         deliver(update);
@@ -66,7 +76,7 @@ export function watchConversation(
     } catch {
       close();
       if (stopped) return;
-      disconnected();
+      disconnected?.();
       retry = setTimeout(connect, Math.min(15000, 800 * 2 ** retries++));
     }
   }
@@ -76,4 +86,64 @@ export function watchConversation(
     clearTimeout(retry);
     close();
   };
+}
+
+function mergeState(row: VeilThread, state: ThreadState) {
+  if (row.status === state.status && row.pending === state.pending && row.lifecycle === state.lifecycle &&
+      row.title === state.title && row.pinned === state.pinned) return row;
+  // Only thread.list supplies the Mac's group. Keep it for metadata-only edits.
+  const needsYou = row.status === state.status && row.pending === state.pending ? row.needsYou :
+    state.pending > 0 || state.status === 'waitingAnswer' || state.status === 'waitingApproval';
+  return { ...row, ...state, needsYou };
+}
+
+type RowTransport = Pick<VeilHostTransport, 'library' | 'subscribeThreadStatus' | 'nextThreadStatus' | 'endThread'>;
+
+export function threadMonitor(transport: RowTransport, host: string, apply: (update: (old: Library) => Library) => void) {
+  const watches = new Map<string, () => void>();
+  const latest = new Map<string, ThreadState>();
+  let changes = new Map<string, ThreadState>();
+
+  function show(ids: readonly string[]) {
+    const visible = new Set(ids);
+    for (const [id, stop] of watches) {
+      if (visible.has(id)) continue;
+      stop();
+      watches.delete(id);
+      latest.delete(id);
+    }
+    for (const id of visible) {
+      if (watches.has(id)) continue;
+      watches.set(id, watchStream(transport, () => transport.subscribeThreadStatus(host, id), async sub => {
+        const state = await transport.nextThreadStatus(sub);
+        if (state.id !== id) throw new Error('Unexpected thread status');
+        return state;
+      }, state => {
+        latest.set(id, state);
+        changes.set(id, state);
+        apply(old => {
+          const index = old.threads.findIndex(row => row.id === id);
+          const row = old.threads[index];
+          if (!row) return old;
+          const next = mergeState(row, state);
+          if (next === row) return old;
+          const threads = old.threads.slice();
+          threads[index] = next;
+          return { ...old, threads };
+        });
+      }));
+    }
+  }
+
+  async function load() {
+    // Never let a slow paginated list overwrite a push received during the read.
+    // Single-conversation grants only include a title and ID in thread.list.
+    const pushed = changes = new Map<string, ThreadState>();
+    const library = await transport.library(host);
+    return { ...library, threads: library.threads.map(row => {
+      const state = pushed.get(row.id) ?? (row.status === 'unknownStatus' ? latest.get(row.id) : undefined);
+      return state ? mergeState(row, state) : row;
+    }) };
+  }
+  return { show, load };
 }

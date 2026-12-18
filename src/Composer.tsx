@@ -80,7 +80,7 @@ export function Composer({ draft, onEdit, onSend, input, permissions, canAttach,
             style={[s.input, { color: t.composerInk, maxHeight: height < 500 ? 68 : 144 }]} />
           <Pressable accessibilityRole="button" accessibilityLabel={sending ? copy.sending : retry ? copy.retry : copy.send}
             testID="conversation-send" disabled={disabled} accessibilityState={{ disabled, busy: sending }}
-            onPress={files.length && !canAttach ? () => Alert.alert(copy.insert, copy.manageOnMac) : onSend}
+            onPress={files.length && !canAttach ? () => Alert.alert(copy.insert, copy.updateBuild) : onSend}
             style={({ pressed }) => [s.sendTarget, pressed && { opacity: 0.65 }]}>
             <View style={[s.send, { backgroundColor: disabled && !sending ? t.sendDisabled : t.send }]}>
               {sending ? <ActivityIndicator color="#FFFFFF" /> :

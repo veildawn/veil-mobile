@@ -281,7 +281,7 @@ actor PhoneTransport {
         } while !cursor.isEmpty
         var projects: [VPProject] = []
         let current = try storedHost(hostID)
-        if current.grant.canCreate || (current.grant.coversAllThreads && threads.contains(where: { !$0.projectID.isEmpty })) {
+        if current.grant.coversAllThreads && (current.grant.canSend || threads.contains(where: { !$0.projectID.isEmpty })) {
             let reply: VPProjectListResponse = try await call(host, "project.list", request: VPEmpty())
             projects = reply.projects
             let names = Dictionary(reply.projects.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
@@ -328,7 +328,7 @@ actor PhoneTransport {
     func messageMedia(hostID: String, threadID: String, itemID: String, path: String, id: String) async throws -> String {
         let host = try storedHost(hostID)
         let ext = path.isEmpty ? "img" : (path as NSString).pathExtension.lowercased()
-        guard host.grant.permits(threadID), host.grant.canViewMedia, !itemID.isEmpty, !id.isEmpty,
+        guard host.grant.permits(threadID), !itemID.isEmpty, !id.isEmpty,
               mediaFiles[id] == nil, (1...8).contains(ext.count), ext.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber) })
         else { throw PhoneLinkError.denied }
         let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension(ext)
@@ -364,7 +364,7 @@ actor PhoneTransport {
 
     func activityDetail(hostID: String, threadID: String, itemID: String) async throws -> VPItemBodyResponse {
         let host = try storedHost(hostID)
-        guard host.grant.permits(threadID), host.grant.canViewDetails || host.grant.canViewMedia, !itemID.isEmpty else { throw PhoneLinkError.denied }
+        guard host.grant.permits(threadID), !itemID.isEmpty else { throw PhoneLinkError.denied }
         let result: VPItemBodyResponse = try await call(host, VPOperation.itemBody.rawValue, request: VPItemBodyRequest.with {
             $0.itemID = itemID
             $0.mobileThreadID = threadID
@@ -392,7 +392,7 @@ actor PhoneTransport {
     func createThread(hostID: String, projectID: String, title: String, instance: String,
                       model: String, requestID: String, effort: String = "") async throws -> String {
         let host = try storedHost(hostID)
-        guard host.grant.canCreate, !projectID.isEmpty, !instance.isEmpty,
+        guard host.grant.canSend, host.grant.coversAllThreads, !projectID.isEmpty, !instance.isEmpty,
               title.utf8.count <= 256, (1...128).contains(requestID.utf8.count) else { throw PhoneLinkError.denied }
         let response: VPThreadCreateResponse = try await call(host, VPOperation.threadCreate.rawValue, request: VPThreadCreateRequest.with {
             $0.projectID = projectID
@@ -424,9 +424,23 @@ actor PhoneTransport {
         }, command: commandID(hostID, threadID, requestID))
     }
 
+    func respond(hostID: String, threadID: String, requestID: String, decision: String, key: String) async throws {
+        let host = try storedHost(hostID)
+        guard host.grant.canSend, host.grant.permits(threadID),
+              TypeID.isValid(requestID, prefix: "req"), (1...128).contains(key.utf8.count),
+              decision.utf8.count <= 256 * 1024,
+              let choice = try? VPDecision(jsonString: decision) else { throw PhoneLinkError.invalid }
+        let input = VPRequestRespondRequest.with {
+            $0.requestID = requestID
+            $0.decision = choice
+        }
+        let _: VPEmpty = try await call(host, VPOperation.requestRespond.rawValue, request: input,
+                                       command: commandID(hostID, threadID, key))
+    }
+
     func manageThread(hostID: String, threadID: String, action: String, value: String, requestID: String) async throws {
         let host = try storedHost(hostID)
-        guard host.grant.canManage, host.grant.permits(threadID),
+        guard host.grant.canSend, host.grant.permits(threadID),
               (1...128).contains(requestID.utf8.count) else { throw PhoneLinkError.denied }
         let key = commandID(hostID, threadID, requestID)
         switch action {
@@ -435,14 +449,14 @@ actor PhoneTransport {
             let _: VPEmpty = try await call(host, VPOperation.threadRename.rawValue, request: VPThreadRenameRequest.with {
                 $0.threadID = threadID
                 $0.title = value
-            }, command: key, manage: true)
+            }, command: key)
         case "pin", "archive":
             guard value == "true" || value == "false" else { throw PhoneLinkError.invalid }
             let _: VPEmpty = try await call(host, VPOperation.threadSetLifecycle.rawValue, request: VPThreadSetLifecycleRequest.with {
                 $0.threadID = threadID
                 if action == "pin" { $0.pinned = value == "true" }
                 else { $0.lifecycle = value == "true" ? .archived : .active }
-            }, command: key, manage: true)
+            }, command: key)
         case "mode":
             let mode: VPRuntimeMode
             switch value {
@@ -455,7 +469,7 @@ actor PhoneTransport {
             let _: VPEmpty = try await call(host, VPOperation.threadSetSelection.rawValue, request: VPThreadSetSelectionRequest.with {
                 $0.threadID = threadID
                 $0.runtimeMode = mode
-            }, command: key, manage: true)
+            }, command: key)
         default: throw PhoneLinkError.invalid
         }
     }
@@ -465,7 +479,7 @@ actor PhoneTransport {
         let host = try storedHost(hostID)
         guard host.grant.permits(threadID), host.grant.canSend else { throw PhoneLinkError.denied }
         guard !text.isEmpty || !uploads.isEmpty, text.utf8.count <= 16_384, (1...128).contains(requestID.utf8.count),
-              uploads.isEmpty || host.grant.canManage, uploads.count <= 10,
+              uploads.count <= 10,
               uploads.reduce(0, { $0 + $1.data.count }) <= 6 * 1024 * 1024 else {
             throw PhoneLinkError.invalid
         }
@@ -476,7 +490,7 @@ actor PhoneTransport {
             $0.delivery = .queue
             $0.message = .with { $0.text = text; $0.clientMessageID = requestID }
             $0.mobileUploads = uploads
-        }, command: cmd, manage: !uploads.isEmpty)
+        }, command: cmd)
     }
 
     // Only accept the authenticated Mac's own grant. Never replace the paired
@@ -711,9 +725,9 @@ actor PhoneTransport {
     }
     private var watches: [String: Watch] = [:]
 
-    // While browsing projects there is no thread stream. Keep just a VP
-    // handshake open so the Mac can invalidate access without polling.
-    func subscribe(hostID: String, threadID: String? = nil, id: String = UUID().uuidString) async throws -> String {
+    // Without a thread, keep only the VP handshake for access invalidation.
+    func subscribe(hostID: String, threadID: String? = nil, window: UInt32 = 60,
+                   id: String = UUID().uuidString) async throws -> String {
         try Task.checkCancellation()
         let host = try storedHost(hostID)
         guard !pairInProgress, threadID.map(host.grant.permits) ?? true else { throw PhoneLinkError.denied }
@@ -728,7 +742,7 @@ actor PhoneTransport {
                 guard let threadID else { return watch }
                 let payload = try VPThreadSubscribeRequest.with {
                     $0.threadID = threadID
-                    $0.window = 60
+                    $0.window = window
                 }.serializedData()
                 // Each new connection starts with an authoritative snapshot. A
                 // cursor alone cannot reconstruct append targets after disconnect.
@@ -795,6 +809,18 @@ actor PhoneTransport {
         }
     }
 
+    // The phone gateway supports thread streams, but no whole-library stream.
+    // Do not send message bodies or token-by-token appends to the list in JS.
+    func nextThreadStatus(_ id: String) async throws -> VPThreadSummary {
+        while true {
+            switch try await nextUpdate(id).kind {
+            case let .snapshot(snapshot): return snapshot.thread
+            case let .delta(delta) where delta.hasThread: return delta.thread
+            default: continue
+            }
+        }
+    }
+
     func endThread(_ id: String) {
         if let feed = feeds.removeValue(forKey: id) {
             if feeds.isEmpty {
@@ -822,7 +848,7 @@ actor PhoneTransport {
     }
 
     private func call<Request: Message, Response: Message>(
-        _ host: PhoneHost, _ operation: String, request: Request, command: String = "", manage: Bool = false, media: Bool = false
+        _ host: PhoneHost, _ operation: String, request: Request, command: String = "", media: Bool = false
     ) async throws -> Response {
         guard !pairInProgress else { throw PhoneLinkError.unavailable }
         let connection = try await connected(id: host.id, addresses: host.addresses, relay: host.relay, alpn: MobilePairingWire.messagingALPN)
@@ -833,14 +859,8 @@ actor PhoneTransport {
             let sender = stream.send()
             let receiver = stream.recv()
             let grant = try await self.hello(sender, receiver, host: host)
-            if operation == VPOperation.itemBody.rawValue {
-                guard media ? grant.canViewMedia : (grant.canViewDetails || grant.canViewMedia) else { throw PhoneLinkError.denied }
-            }
-            if manage && !grant.canManage { throw PhoneLinkError.denied }
-            if !grant.canSend && (operation == VPOperation.turnSend.rawValue || operation == VPOperation.threadSetSelection.rawValue) {
-                throw PhoneLinkError.denied
-            }
-            if operation == VPOperation.threadCreate.rawValue && !grant.canCreate { throw PhoneLinkError.denied }
+            // All mutations carry an idempotency key. Recheck after the live handshake.
+            if !command.isEmpty && !grant.canSend { throw PhoneLinkError.denied }
             try await Self.writeFrame(.with { $0.request = .with {
                 $0.id = 1
                 $0.op = operation

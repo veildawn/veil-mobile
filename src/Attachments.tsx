@@ -33,7 +33,7 @@ export function AttachmentMenu({ files, change, close, bottom, allowed }: FilesP
   const { t, copy } = useUI();
   const { height } = useWindowDimensions();
   async function add(source: Source) {
-    if (!allowed) return Alert.alert(copy.insert, copy.manageOnMac);
+    if (!allowed) return Alert.alert(copy.insert, copy.updateBuild);
     if (source !== 'files' && !requireOptionalNativeModule('ExponentImagePicker')) return Alert.alert(copy.updateBuild);
     try {
       const file = await pick(source);

@@ -4,7 +4,7 @@ import { submitMessage } from '../src/submitMessage.ts';
 import { draftKey, projectDraftKey, updateDrafts } from '../src/state.ts';
 import type { VeilHostTransport, VeilThread } from '../src/transport.ts';
 
-const host = { id: 'host', name: 'Mac', canCreate: true, canSend: true, canManage: true };
+const host = { id: 'host', name: 'Mac', canSend: true, singleThread: false };
 const thread = { id: '', projectId: 'project', title: '' };
 const route = { instanceId: 'personal', model: 'family/id', driver: 'codex', effort: 'high' };
 const requestId = 'request';
@@ -12,9 +12,11 @@ const message = { host, thread, text: 'draft', requestId, route, files: [], crea
 
 function bridge(overrides: Partial<VeilHostTransport>): VeilHostTransport {
   return {
-    contractVersion: 1, pair: async () => host, forget: async () => {}, listHosts: async () => [host],
+    contractVersion: 2, validAddress: async () => true, pairConfigured: async () => host,
+    forget: async () => {}, listHosts: async () => [host],
     listThreads: async () => [], conversation: async () => ({ messages: [] }),
-    send: async () => assert.fail('unexpected send'), ...overrides,
+    send: async () => assert.fail('unexpected send'),
+    sendTurn: async () => assert.fail('unexpected upload'), ...overrides,
   } as VeilHostTransport;
 }
 
@@ -52,14 +54,24 @@ test('the first acknowledged creation moves the draft, then a send retry reuses 
   assert.equal(updateDrafts(drafts, { type: 'sent', key: target, requestId }).size, 0);
 });
 
-test('invalid grants, missing models or unhandled uploads cannot create a thread', async () => {
+test('invalid grants or missing models cannot create a thread', async () => {
   let created = false;
   const transport = bridge({ createThread: async () => { created = true; return 'new'; } });
-  for (const change of [{ host: { ...host, canSend: false } }, { host: { ...host, canCreate: false } },
-    { route: undefined }, { files: [{ name: 'a', type: 'text/plain', base64: 'YQ==' }] }]) {
+  for (const change of [{ host: { ...host, canSend: false } }, { host: { ...host, singleThread: true } },
+    { route: undefined }]) {
     await assert.rejects(submitMessage(transport, { ...message, ...change }), /unavailable/);
   }
   assert.equal(created, false);
+});
+
+test('read-only devices cannot submit text or attachments to an existing conversation', async () => {
+  let calls = 0;
+  const transport = bridge({ send: async () => { calls++; }, sendTurn: async () => { calls++; } });
+  const existing = { ...message, thread: { ...thread, id: 'existing' }, host: { ...host, canSend: false } };
+  for (const files of [[], [{ name: 'a', type: 'text/plain', base64: 'YQ==' }]]) {
+    await assert.rejects(submitMessage(transport, { ...existing, files }), /Send unavailable/);
+  }
+  assert.equal(calls, 0);
 });
 
 test('existing conversations use their saved model and effort for text and attachments', async () => {

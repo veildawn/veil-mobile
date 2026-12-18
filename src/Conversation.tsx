@@ -19,10 +19,11 @@ import type { Page } from './session';
 import { timelineRows, type TimelineRow } from './timeline';
 import { Glass } from './Glass';
 import { MediaReader } from './MessageMedia';
-import { DetailReader, ThumbnailReader } from './ActivityDetail';
+import { DetailReader } from './ActivityDetail';
 import { DisclosureProvider } from './Disclosure';
 import { ActivityStep, MessageExtras, transcriptLine } from './Activity';
 import { ThinkingOrb } from './ThinkingOrb';
+import { RequestDock } from './RequestDock';
 import { PermissionMenu, RenameThread } from './ThreadSettings';
 import type { ModelRoute, ThreadAction } from './transport';
 import { newRequestId, useConversation } from './useConversation';
@@ -79,7 +80,7 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
   const title = (chat.thread ? chat.thread.title : thread.title) || (fresh ? copy.newThread : copy.untitled);
   const rows = useMemo(() => timelineRows(messages), [messages]);
   const [panel, setPanel] = useState<'permissions' | 'rename' | 'models' | 'subagents' | 'changes' | 'files'>();
-  const models = canSend && !!transport?.providers && (composing || !!chat.thread?.selection?.instanceId);
+  const models = canSend && !!transport && (composing || !!chat.thread?.selection?.instanceId);
   const catalog = useProviders(host, models);
   const [creationModel, setCreationModel] = useState<ModelRoute>();
   const preferred = draft?.requestId ? draft.route : creationModel ?? lastModels.get(host.id);
@@ -87,10 +88,10 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
     ? newThreadModel(catalog.providers, preferred) : undefined, [composing, catalog.providers, preferred]);
   const selection = initial ? { ...initial, options: { effort: initial.effort } } : chat.thread?.selection;
   const model = models && selection && composerModel(catalog.providers, selection, chat.thread?.driver || thread.driver, copy);
-  const project = host.canCreate && host.canSend !== false && transport?.createThread && transport.providers && thread.projectId
+  const project = !host.singleThread && host.canSend && transport && thread.projectId
     ? { id: thread.projectId, name: thread.projectName || copy.unknownProject } : undefined;
   const signal = chat.reconnecting ? 'reconnecting' : chat.live && chat.thread ? 'live' : undefined;
-  const canChangeModel = canSend && !draft?.requestId && (composing || (!!transport?.setThreadModel && !!chat.thread?.runtimeMode &&
+  const canChangeModel = canSend && !draft?.requestId && (composing || (!!transport && !!chat.thread?.runtimeMode &&
     !thread.delegated && chat.thread?.workMode === 'WORK_MODE_DIRECT'));
   const provider = catalog.providers?.find(row => row.id === selection?.instanceId);
   const entry = provider?.models?.find(row => selection?.model ? row.id === selection.model : row.isDefault);
@@ -200,7 +201,7 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
   function createThread() {
     if (project) navigation.push('Conversation', { host,
       thread: { id: '', title: '', projectId: project.id, projectName: project.name } });
-    else Alert.alert(copy.newChat, host.canCreate && !thread.projectId ? copy.chooseProject : copy.upgradeCreation);
+    else Alert.alert(copy.newChat, !thread.projectId ? copy.chooseProject : copy.updateBuild);
   }
 
   const copyId = () => void copyText(thread.id);
@@ -209,12 +210,13 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
   const pinned = chat.thread ? !!chat.thread.pinned : !!thread.pinned;
   const pin = pinned ? copy.unpin : copy.pin;
   function allowed() {
-    if (host.canManage && transport?.manageThread) return true;
-    Alert.alert(copy.manageAccess, transport?.manageThread ? copy.manageOnMac : copy.updateBuild);
+    if (!host.canSend) return false;
+    if (transport) return true;
+    Alert.alert(copy.actions, copy.updateBuild);
     return false;
   }
   async function manage(action: ThreadAction, value: string) {
-    if (savingRef.current || !allowed() || !transport?.manageThread) return;
+    if (savingRef.current || !allowed() || !transport) return;
     savingRef.current = true;
     setSaving(true);
     try {
@@ -234,12 +236,16 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
   }
   const archived = chat.thread?.lifecycle ? chat.thread.lifecycle === 'THREAD_LIFECYCLE_ARCHIVED' : thread.lifecycle === 'archived';
   const archive = archived ? copy.restore : copy.archive;
-  const menu: ToolbarMenuSection[] = [
-    { items: [{ icon: 'draft', label: copy.newChat, onPress: createThread }] },
-    { title, items: [
+  const menu: ToolbarMenuSection[] = [];
+  if (host.canSend && !host.singleThread) {
+    menu.push({ items: [{ icon: 'draft', label: copy.newChat, onPress: createThread }] });
+  }
+  const copyAction = { icon: 'copy', label: copy.copyThreadId, onPress: copyId } as const;
+  menu.push(
+    { title, items: !host.canSend ? [copyAction] : [
       { icon: 'pin', label: pin, onPress: () => void manage('pin', String(!pinned)) },
       { icon: 'pencil', label: copy.rename, onPress: () => { if (allowed()) setPanel('rename'); } },
-      { icon: 'copy', label: copy.copyThreadId, onPress: copyId },
+      copyAction,
       { icon: 'archive', label: archive, destructive: !archived, onPress: toggleArchive },
     ] },
     { items: [
@@ -247,7 +253,7 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
       { icon: 'changes', label: copy.threadChanges, onPress: () => setPanel('changes') },
       { icon: 'folder', label: copy.files, onPress: () => setPanel('files') },
     ] },
-  ];
+  );
 
   const options = popup?.kind === 'quota' ? quota?.details :
     popup?.kind === 'effort' && canChangeModel && entry?.efforts && <EffortOptions levels={entry.efforts} value={effort}
@@ -272,7 +278,6 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
       }}>
         <DisclosureProvider anchor={anchorActivity}>
         <DetailReader.Provider value={chat.readDetail}>
-        <ThumbnailReader.Provider value={chat.readThumbnail}>
         <MediaReader.Provider value={chat.readMedia}>
         <FlatList ref={list} data={rows} keyExtractor={message => message.id} style={shared.flex}
           keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
@@ -304,7 +309,7 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
           }} scrollEventThrottle={32}
           ListHeaderComponent={<View>
             {chat.olderCursor && <Pressable accessibilityRole="button" accessibilityLabel={copy.older} testID="conversation-older"
-              style={s.older} disabled={!!loading || chat.waiting}
+              style={s.older} disabled={!!loading}
               onPress={() => { follow.current = false; setShowLatest(true); void chat.older(); }}>
               {loading === 'older' ? <ActivityIndicator color={t.secondary} /> :
                 <Icon name="up" color={t.secondary} size={12} />}
@@ -316,15 +321,13 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
             interim={item.role === 'assistant' && !!rows[index + 1]?.activity && item.item?.turnId === rows[index + 1]?.item?.turnId}
             quote={canSend && !sending ? quote : undefined}
             reuse={canSend && !sending ? reuse : undefined} />}
-          ListFooterComponent={pending ? <Text style={[shared.meta, { color: t.secondary }]}>{copy.onMac}</Text> :
-            chat.waiting || (chat.working && !rows.some(row =>
+          ListFooterComponent={!pending && chat.working && !rows.some(row =>
               row.activity?.some(m => m.item?.status === 'ITEM_STATUS_IN_PROGRESS') ||
-              row.item?.status === 'ITEM_STATUS_IN_PROGRESS')) ? <View style={s.waiting}>
+              row.item?.status === 'ITEM_STATUS_IN_PROGRESS') ? <View style={s.waiting}>
             <ThinkingOrb />
             <Text accessibilityLiveRegion="polite" style={[shared.meta, { color: t.secondary }]}>{chat.live ? copy.working : copy.waitingReply}</Text>
           </View> : undefined} />
         </MediaReader.Provider>
-        </ThumbnailReader.Provider>
         </DetailReader.Provider>
         </DisclosureProvider>
         {canSend && showLatest && !unread && !copied && <View style={s.jump}>
@@ -336,11 +339,15 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
           <Text style={[shared.meta, { color: t.actionInk }]} accessibilityLiveRegion="polite">{copy.copied}</Text>
         </View>}
       </View>
+      {canSend && (chat.requests?.length ? <RequestDock requests={chat.requests} respond={chat.respond} /> :
+        !!pending && !chat.reconnecting && !loading && <View style={s.inset}>
+          <Notice message={copy.requestMissing} retry={chat.refresh} />
+        </View>)}
       {canSend ? <Composer draft={draft} empty={fresh} autoFocus={composing} ready={!changingEffort && (!composing || !!initial)}
         failure={composing ? copy.createFailed : copy.sendFailed}
         model={model ? { ...model, open: openModels, quota, effort, levels: entry?.efforts, busy: changingEffort,
           canChange: canChangeModel, detail: popup?.kind, show: setPopup } : undefined} input={input} onEdit={edit}
-        setFiles={chat.setFiles} canAttach={!!host.canManage && !!transport?.sendTurn}
+        setFiles={chat.setFiles} canAttach={!!transport}
         permissions={composing ? { mode: supervised } : models && !thread.delegated && chat.thread?.workMode === 'WORK_MODE_DIRECT' ? {
           mode: chat.thread.runtimeMode,
           open: () => { Keyboard.dismiss(); setPanel('permissions'); },
@@ -353,7 +360,7 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
         }} /> :
         <View style={[s.readOnly, { backgroundColor: t.paper }]}>
           <Icon name="read" size={16} color={t.secondary} />
-          <Text style={[shared.meta, shared.flex, { color: t.secondary }]}>{host.canSend !== false && chat.inactive ? copy.closedNotice : copy.readOnly}</Text>
+          <Text style={[shared.meta, shared.flex, { color: t.secondary }]}>{host.canSend && chat.inactive ? copy.closedNotice : copy.readOnly}</Text>
           {showLatest && <IconButton name="latest" label={copy.latest} onPress={() => latest()}
             testID="conversation-latest" size={17} strong />}
           {copyLoaded && <IconButton name="copy" label={copy.copyThread} onPress={copyLoaded} size={18} />}

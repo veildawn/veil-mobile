@@ -5,16 +5,17 @@ import { applyUpdate, readPage, timelineRows, type Timeline } from '../src/timel
 import type { VeilHostTransport, VPItem } from '../src/transport.ts';
 
 test('permission changes reconnect only the selected host and late grants are ignored', async () => {
-  const stub = async (): Promise<never> => { throw new Error('unexpected operation'); };
   const closed: string[] = [];
   const delivered: boolean[] = [];
   let n = 0;
   const change = Promise.withResolvers<void>();
   const next = Promise.withResolvers<void>();
-  const transport: VeilHostTransport = {
-    contractVersion: 1, pair: stub, forget: stub, listThreads: stub, conversation: stub, send: stub,
+  const transport: Pick<VeilHostTransport, 'subscribeAccess' | 'waitForAccessChange' | 'endThread' | 'listHosts'> = {
     subscribeAccess: async () => String(++n),
-    listHosts: async () => [{ id: 'other', name: 'Other', canSend: true }, { id: 'mac', name: 'Mac', canSend: n === 2 }],
+    listHosts: async () => [
+      { id: 'other', name: 'Other', canSend: true, singleThread: false },
+      { id: 'mac', name: 'Mac', canSend: n === 2, singleThread: false },
+    ],
     waitForAccessChange: id => id === '1' ? change.promise : next.promise,
     endThread: async id => { closed.push(id); },
   };

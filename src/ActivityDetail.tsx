@@ -9,7 +9,6 @@ import type { VeilMessage } from './transport';
 
 type Detail = { command?: string; text?: string; truncated?: boolean; imageJpeg?: string };
 type Reader = (item: string) => Promise<Detail>;
-export const ThumbnailReader = createContext<Reader | undefined>(undefined);
 export const DetailReader = createContext<Reader | undefined>(undefined);
 
 // Mount only under an open disclosure. Discard late reads on close, loss of
@@ -76,6 +75,8 @@ function CommandCard({ message, data, loading }: {
   const { t, copy } = useUI();
   const item = message.item, exit = item?.command?.exitCode;
   const command = data?.command || item?.command?.command;
+  const duration = Number(item?.command?.durationMs);
+  const elapsed = duration > 0 ? copy.elapsed.replace('{n}', String(Math.max(0.1, Math.round(duration / 100) / 10))) : '';
   const status = item?.status;
   const result = status === 'ITEM_STATUS_DECLINED' ? copy.declined : status === 'ITEM_STATUS_INTERRUPTED' ? copy.interrupted :
     status === 'ITEM_STATUS_IN_PROGRESS' ? copy.running : status === 'ITEM_STATUS_FAILED' || (exit != null && exit !== 0) ?
@@ -88,7 +89,7 @@ function CommandCard({ message, data, loading }: {
     {!!command && <Text selectable style={[shared.mono, s.code, { color: t.ink }]}>{'$ ' + command}</Text>}
     {data ? <ShellOutput data={data} /> : loading}
     {!!result && <Text style={[s.result, { color: result === copy.commandFailed ? t.danger : t.secondary }]}>
-      {exit != null && exit !== 0 ? copy.exit + ' ' + exit + ' · ' : ''}{result}
+      {exit != null && exit !== 0 ? copy.exit + ' ' + exit + ' · ' : ''}{result}{elapsed}
     </Text>}
   </View>;
 }
@@ -121,17 +122,29 @@ function ImagePreview({ message, read }: { message: VeilMessage; read: Reader })
   </>;
 }
 
-export function CommandDetail({ message }: { message: VeilMessage }) {
+export function CommandDetail({ messages }: { messages: VeilMessage[] }) {
   const { copy, t } = useUI();
   const read = useContext(DetailReader);
-  return read ? <AuthorizedCommand message={message} read={read} /> :
-    <CommandCard message={message} loading={<Text style={[shared.small, s.note, { color: t.secondary }]}>{copy.allowDetails}</Text>} />;
+  const [page, setPage] = useState(0);
+  const index = Math.min(page, messages.length - 1);
+  const message = messages[index]!;
+  return <>
+    {messages.length > 1 && <View style={[shared.bar, shared.center]}>
+      <IconButton name="back" label={copy.previousCommand} testID="previous-command" size={15}
+        disabled={!index} onPress={() => setPage(index - 1)} />
+      <Text accessibilityLiveRegion="polite" style={[shared.meta, { color: t.secondary }]}>{index + 1} / {messages.length}</Text>
+      <IconButton name="chevron" label={copy.nextCommand} testID="next-command" size={13}
+        disabled={index + 1 === messages.length} onPress={() => setPage(index + 1)} />
+    </View>}
+    {read ? <AuthorizedCommand key={message.id} message={message} read={read} /> :
+      <CommandCard message={message} loading={<Text style={[shared.small, s.note, { color: t.secondary }]}>{copy.detailFailed}</Text>} />}
+  </>;
 }
 
 export function ViewedImages({ messages }: { messages: VeilMessage[] }) {
   const { copy, t } = useUI();
-  const read = useContext(ThumbnailReader);
-  if (!read) return <Text style={[shared.small, { color: t.secondary }]}>{copy.allowMedia}</Text>;
+  const read = useContext(DetailReader);
+  if (!read) return <Text style={[shared.small, { color: t.secondary }]}>{copy.missingImage}</Text>;
   return <FlatList horizontal data={messages} keyExtractor={item => item.id} showsHorizontalScrollIndicator={false}
     style={{ flexGrow: 0 }} contentContainerStyle={s.images} initialNumToRender={5} maxToRenderPerBatch={4} windowSize={3}
     renderItem={({ item }) => <ImagePreview read={read} message={item} />} />;

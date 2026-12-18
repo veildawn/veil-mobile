@@ -13,6 +13,7 @@ import { CopyButton, MessageAction } from './MessageAction';
 import { diffLines, markdown, promptBlocks, safeLink } from './message';
 import type { TimelineRow } from './timeline';
 import { Activity, EventRow, MessageExtras, Outcome } from './Activity';
+import { AgentSwitchRow } from './AgentSwitchRow';
 
 function CodeBlock({ language, text }: { language?: string; text: string }) {
   const { t, copy } = useUI();
@@ -138,13 +139,13 @@ export const MessageBody = memo(function MessageBody({ message, quote, reuse, in
   const [actions, setActions] = useState(false);
   const prompt = useMemo(() => message.role === 'user' ? promptBlocks(message.text) : [], [message.role, message.text]);
   if (message.role === 'user') {
-    return <View style={[s.bubble, { backgroundColor: t.prompt }]}>
+    return <View style={[s.bubble, { backgroundColor: t.bubble }]}>
       {!!message.text && <Pressable testID={'user-message-' + message.id} accessibilityRole="button"
         accessibilityHint={copy.actions} delayLongPress={350} onLongPress={() => setMenu(true)} hitSlop={9}
         onPress={() => setMenu(true)} style={({ pressed }) => [s.prompt, pressed && { opacity: 0.65 }]}>
         {prompt.map((block, i) => block.quoted ? <QuoteBlock key={i} text={block.text} /> :
-          <View key={i} style={i > 0 && [s.reply, { borderColor: t.promptInk + '26' }]}>
-            <Text style={[s.text, { color: t.promptInk }]}>{block.text}</Text>
+          <View key={i} style={i > 0 && [s.reply, { borderColor: t.bubbleInk + '26' }]}>
+            <Text style={[s.text, { color: t.bubbleInk }]}>{block.text}</Text>
           </View>)}
       </Pressable>}
       <MessageExtras message={message} />
@@ -165,6 +166,7 @@ export const MessageBody = memo(function MessageBody({ message, quote, reuse, in
   }
 
   if (message.activity) return <Activity messages={message.activity} />;
+  if (message.role === 'switch') return <AgentSwitchRow message={message} />;
   if (message.role !== 'assistant') return <EventRow message={message} />;
   const reply = <RichText message={message} />;
   return <View style={s.answer}>
@@ -187,10 +189,10 @@ export const MessageBody = memo(function MessageBody({ message, quote, reuse, in
 });
 
 const s = StyleSheet.create({
-  text: { fontSize: 16, lineHeight: 24 },
+  text: { fontSize: 16.5, lineHeight: 26 },
   prompt: { gap: 8 },
   reply: { paddingTop: 7, borderTopWidth: StyleSheet.hairlineWidth },
-  bubble: { alignSelf: 'flex-end', maxWidth: '73%', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 11, marginVertical: 14 },
+  bubble: { alignSelf: 'flex-end', maxWidth: '68%', borderRadius: 20, paddingHorizontal: 15, paddingVertical: 9, marginVertical: 6 },
   answer: { marginTop: 12, marginBottom: 6 },
   preview: { marginHorizontal: 12, marginBottom: 12 },
   streaming: { marginVertical: 12, gap: 8 },

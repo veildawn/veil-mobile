@@ -49,7 +49,7 @@ export function PairingSheet({
   useEffect(() => {
     let active = true;
     setFingerprint(undefined);
-    if (transport?.fingerprint) {
+    if (transport) {
       void transport.fingerprint().then((value) => {
         if (active) setFingerprint(/^[0-9a-f]{10}$/.test(value) ? value : null);
       }).catch(() => { if (active) setFingerprint(null); });
@@ -108,7 +108,7 @@ export function PairingSheet({
     setOpening(source);
     setNotice(undefined);
     try {
-      if (transport?.contractVersion === 2 && route.mode !== 'automatic') {
+      if (transport && route.mode !== 'automatic') {
         const valid = await transport.validAddress(route.mode, route.address);
         if (attempt !== revision.current) return;
         if (!valid) {
@@ -176,10 +176,6 @@ export function PairingSheet({
       return;
     }
 
-    if (transport.contractVersion !== 2) {
-      setNotice({ text: copy.updateBuild, kind: 'error' });
-      return;
-    }
     submitLock.current = true;
     setOpening(undefined);
     setText('');
@@ -230,9 +226,9 @@ export function PairingSheet({
       if (!scanLock.current && !submitLock.current) acceptScan(readPairingQR([{ data }]));
     }} />;
 
-  const approval = !transport?.fingerprint ? copy.fingerprintUnavailable :
+  const approval = !transport ? copy.fingerprintUnavailable :
     fingerprint ? copy.approve : fingerprint === null ? copy.fingerprintFailed : copy.fingerprintPending;
-  const scene = pairingScene({ busy, fingerprint: transport?.fingerprint ? fingerprint : null,
+  const scene = pairingScene({ busy, fingerprint: transport ? fingerprint : null,
     manual, advanced, notice: notice?.kind });
   const approvalTitle = scene === 'problem' ? copy.checkFailed : scene === 'inspect' ? copy.readingFingerprint : copy.pairing;
   const title = busy ? approvalTitle : manual ? copy.manual :
@@ -266,7 +262,7 @@ export function PairingSheet({
               style={[shared.mono, s.fingerprintValue, { color: t.ink }]}>{fingerprint}</Text>
           </View>}
           <Text style={[s.help, s.centerText, { color: t.secondary }]}>{help}</Text>
-          {busy && fingerprint === null && transport?.fingerprint && <View style={s.retry}>
+          {busy && fingerprint === null && transport && <View style={s.retry}>
             <Button secondary label={copy.retry} icon="refresh"
               onPress={() => { setFingerprint(undefined); retryFingerprint(n => n + 1); }} />
           </View>}
@@ -296,7 +292,7 @@ export function PairingSheet({
               busy={opening === 'camera'} disabled={!!opening && opening !== 'camera'} />
             <Button secondary label={copy.manual} icon="keyboard" testID="pairing-manual"
               onPress={() => void begin('manual')} disabled={!!opening} />
-            {transport?.contractVersion === 2 && <>
+            {transport && <>
               <Pressable accessibilityRole="button" accessibilityState={{ expanded: advanced }}
                 testID="advanced" disabled={!!opening} onPress={() => { Keyboard.dismiss(); setAdvanced(!advanced); setNotice(undefined); }}
                 style={[s.touch, shared.bar, s.advanced]}>

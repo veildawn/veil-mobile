@@ -3,7 +3,7 @@ import type { Copy } from './copy.ts';
 import type { HostStatus, PairedHost, VeilHostTransport } from './transport.ts';
 
 export function hostDetail(host: PairedHost, status: HostStatus, copy: Copy) {
-  const permission = host.canSend === false ? copy.readAccess : host.canManage ? copy.manageAccess : host.canCreate ? copy.createAccess : copy.pairedMac;
+  const permission = host.canSend ? copy.pairedMac : copy.readAccess;
   if (status === 'unknown') return permission;
   const state = status === 'direct' || status === 'relay' ? copy.online + ' · ' + copy[status] : copy[status];
   return state + ' · ' + permission;
@@ -21,7 +21,6 @@ type Watch = {
 // Only visible rows hold streams. Limit simultaneous handshakes, not healthy
 // connections, so one slow Mac cannot block updates from the rest of the list.
 export function hostMonitor(transport: StatusTransport | null) {
-  const supported = transport?.startHostStatus && transport.nextHostStatus && transport.endThread;
   const watches = new Map<string, Watch>();
   const queue = new Set<string>();
   const listeners = new Map<string, Set<() => void>>();
@@ -32,7 +31,7 @@ export function hostMonitor(transport: StatusTransport | null) {
   }
   function close(watch: Watch) {
     clearTimeout(watch.retry);
-    if (watch.id) void transport?.endThread?.(watch.id).catch(() => {});
+    if (watch.id) void transport?.endThread(watch.id).catch(() => {});
     watch.id = undefined;
   }
   function pump() {
@@ -45,7 +44,7 @@ export function hostMonitor(transport: StatusTransport | null) {
     }
   }
   async function connect(host: string, watch: Watch) {
-    if (!transport?.startHostStatus || !transport.nextHostStatus) return;
+    if (!transport) return;
     const current = () => watches.get(host) === watch;
     watch.connecting = true;
     pending++;
@@ -106,7 +105,7 @@ export function hostMonitor(transport: StatusTransport | null) {
       notify(host);
     }
     for (const host of peers) {
-      if (!supported || watches.has(host)) continue;
+      if (!transport || watches.has(host)) continue;
       watches.set(host, { status: 'checking', failures: 0 });
       queue.add(host);
       notify(host);

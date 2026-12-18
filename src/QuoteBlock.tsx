@@ -6,7 +6,7 @@ export function QuoteBlock({ text, draft, children }: {
   text: string; draft?: boolean; children?: ReactNode;
 }) {
   const { t, copy } = useUI();
-  const ink = draft ? t.composerInk : t.promptInk;
+  const ink = draft ? t.composerInk : t.bubbleInk;
   return <View style={[s.row, draft && s.draft]}>
     <View style={draft ? s.draftMark : s.mark}>
       <Icon name="quote" size={draft ? 17 : 15} color={ink + '99'} />

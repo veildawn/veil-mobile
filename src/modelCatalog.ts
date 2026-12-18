@@ -10,7 +10,7 @@ export type Provider = {
   account?: { plan?: string };
   preferences?: { defaultModel?: string; defaultEffort?: string };
   id: string; driver: string; displayName?: string; isDefault?: boolean;
-  capabilities?: { isSynthetic?: boolean; accountUsage?: boolean; permissionModes?: string[]; modeSupport?: { mode: string; nativeID?: string; nativeId?: string; nativeName?: string }[] };
+  capabilities?: { isSynthetic?: boolean; accountUsage?: boolean; permissionModes?: string[]; modeSupport?: { mode: string; nativeId?: string; nativeName?: string }[] };
   models?: Model[];
 };
 export type Selection = { instanceId: string; model?: string; options?: { effort?: string } };
@@ -251,7 +251,7 @@ export function permissionOptions(provider: Provider, copy: Copy) {
     if (!Object.hasOwn(modeLabels, mode)) return [];
     const icon = modeLabels[mode as keyof typeof modeLabels];
     const support = modeSupport.find(row => row.mode === mode);
-    const native = support?.nativeId || support?.nativeID || '';
+    const native = support?.nativeId ?? '';
     const codex = native.startsWith('approvalPolicy=');
     const readOnly = codex && native.endsWith('sandbox=read-only');
     if (icon === 'supervisedMode' && !readOnly) notice = true;

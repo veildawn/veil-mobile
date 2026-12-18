@@ -3,22 +3,28 @@ import UIKit
 import SwiftProtobuf
 
 private func hostInfo(_ host: PhoneHost) -> [String: Any] {
-    ["id": host.id, "name": host.name, "canSend": host.grant.canSend, "canCreate": host.grant.canCreate, "canManage": host.grant.canManage,
-     "canViewDetails": host.grant.canViewDetails, "canViewMedia": host.grant.canViewMedia, "model": host.model ?? "",
+    ["id": host.id, "name": host.name, "canSend": host.grant.canSend,
+     "singleThread": !host.grant.coversAllThreads, "model": host.model ?? "",
      "mode": host.relay == nil ? "direct" : host.addresses.isEmpty ? "relay" : "automatic",
      "address": host.relay?.url ?? host.addresses.first ?? ""]
 }
 
-private func threadInfo(_ thread: PhoneThread) -> [String: Any] {
-    let row = thread.summary
+private func threadState(_ row: VPThreadSummary) -> [String: Any] {
     let status: String = switch row.status {
-    case .queued, .preparing: "queued"
-    case .starting, .running: "running"
-    case .waitingApproval, .waitingAnswer: "waiting"
-    case .failed, .limited: "failed"
-    case .cannotRun, .interrupted, .waitingGate: "blocked"
+    case .idle: "idle"
+    case .queued: "queued"
+    case .preparing: "preparing"
+    case .starting: "starting"
+    case .running: "running"
+    case .waitingApproval: "waitingApproval"
+    case .waitingAnswer: "waitingAnswer"
+    case .waitingGate: "waitingGate"
+    case .failed: "failed"
+    case .limited: "limited"
+    case .cannotRun: "cannotRun"
+    case .interrupted: "interrupted"
     case .waitingHandback: "handback"
-    default: "idle"
+    case .unspecified, .UNRECOGNIZED: "unknownStatus"
     }
     let lifecycle: String = switch row.lifecycle {
     case .done: "done"
@@ -26,11 +32,21 @@ private func threadInfo(_ thread: PhoneThread) -> [String: Any] {
     case .archived: "archived"
     default: "active"
     }
-    return ["id": row.id, "title": row.title, "projectId": row.projectID, "projectName": thread.projectName,
-            "updatedAtMs": row.updatedAtMs, "pinned": row.pinned, "driver": row.driver,
-            "status": status, "lifecycle": lifecycle, "pending": Int(row.pendingRequests),
-            "needsYou": row.group == .needsYou, "task": !row.taskID.isEmpty,
-            "delegated": !row.roleID.isEmpty && !row.parentThreadID.isEmpty && row.pipelineTemplate.isEmpty]
+    return ["id": row.id, "title": row.title, "pinned": row.pinned,
+            "status": status, "lifecycle": lifecycle, "pending": Int(row.pendingRequests)]
+}
+
+private func threadInfo(_ thread: PhoneThread) -> [String: Any] {
+    let row = thread.summary
+    var info = threadState(row)
+    info["projectId"] = row.projectID
+    info["projectName"] = thread.projectName
+    info["updatedAtMs"] = row.updatedAtMs
+    info["driver"] = row.driver
+    info["needsYou"] = row.group == .needsYou
+    info["task"] = !row.taskID.isEmpty
+    info["delegated"] = !row.roleID.isEmpty && !row.parentThreadID.isEmpty && row.pipelineTemplate.isEmpty
+    return info
 }
 
 public final class VeilHostTransportModule: Module {
@@ -97,6 +113,10 @@ public final class VeilHostTransportModule: Module {
         AsyncFunction("setThreadModel") {
             (hostID: String, threadID: String, instance: String, model: String, key: String, effort: String?) async throws in
             try await link.setThreadModel(hostID: hostID, threadID: threadID, instance: instance, model: model, requestID: key, effort: effort ?? "")
+        }
+        AsyncFunction("respondToRequest") {
+            (hostID: String, threadID: String, requestID: String, decision: String, key: String) async throws in
+            try await link.respond(hostID: hostID, threadID: threadID, requestID: requestID, decision: decision, key: key)
         }
         AsyncFunction("manageThread") {
             (hostID: String, threadID: String, action: String, value: String, key: String) async throws in
@@ -174,6 +194,12 @@ public final class VeilHostTransportModule: Module {
         AsyncFunction("waitForAccessChange") { (id: String) async in
             // Access-only connections receive pongs until invalidated by the Mac.
             _ = try? await link.nextUpdate(id)
+        }
+        AsyncFunction("subscribeThreadStatus") { (hostID: String, threadID: String) async throws -> String in
+            try await link.subscribe(hostID: hostID, threadID: threadID, window: 1)
+        }
+        AsyncFunction("nextThreadStatus") { (id: String) async throws -> sending [String: Any] in
+            threadState(try await link.nextThreadStatus(id))
         }
         AsyncFunction("subscribeThread") { (hostID: String, threadID: String) async throws -> String in
             try await link.subscribe(hostID: hostID, threadID: threadID)

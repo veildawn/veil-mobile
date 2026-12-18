@@ -25,6 +25,30 @@ export function closed(thread: VeilThread) {
   return !!thread.lifecycle && thread.lifecycle !== 'active';
 }
 
+export function threadStatus({ lifecycle, status, needsYou, pending }: VeilThread) {
+  if (lifecycle && lifecycle !== 'active') return lifecycle;
+  if (!status || status === 'unknownStatus' || status === 'idle') {
+    if (needsYou || pending) return 'needsYou';
+    return status ?? 'unknownStatus';
+  }
+  return status;
+}
+
+export function inProgress(thread: VeilThread) {
+  return ['queued', 'preparing', 'starting', 'running', 'waitingApproval', 'waitingAnswer']
+    .includes(threadStatus(thread));
+}
+
+export function statusColor(state: ReturnType<typeof threadStatus>) {
+  switch (state) {
+    case 'failed': case 'limited': return 'danger';
+    case 'running': case 'starting': case 'preparing': return 'addition';
+    case 'waitingAnswer': case 'waitingApproval': case 'waitingGate': case 'handback':
+    case 'cannotRun': case 'interrupted': case 'needsYou': return 'warning';
+    default: return 'secondary';
+  }
+}
+
 const projectOrder = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 const previewSize = 5;
 
@@ -55,7 +79,7 @@ export function libraryRows(
     if (!filtered && t.delegated && !t.pinned && !closed(t)) continue;
     if (filter !== 'all' && closed(t)) continue;
     if (filter === 'needsYou' && !t.needsYou && !t.pending) continue;
-    if (filter === 'running' && !['running', 'queued', 'waiting'].includes(t.status ?? '')) continue;
+    if (filter === 'running' && !inProgress(t)) continue;
     if (needle && ![title(t), project(t)].some(value => value.toLocaleLowerCase().includes(needle))) continue;
     if (filtered) recent.push(t);
     else if (closed(t)) history.push(t);

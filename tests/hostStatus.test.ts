@@ -10,6 +10,8 @@ function fixture() {
   const started: string[] = [], closed: string[] = [];
   const reads = new Map<string, (status: HostStatus) => void>();
   const monitor = hostMonitor({
+    async startRelayPresence() { return ''; },
+    nextRelayPresence: () => new Promise<never>(() => {}),
     async startHostStatus(host) {
       started.push(host);
       return String(started.length);
@@ -20,12 +22,17 @@ function fixture() {
   return { monitor: { ...monitor, show: (ids: string[]) => monitor.show(ids.map(id => ({ id, mode: 'direct' }))) }, started, closed, reads };
 }
 
-test('neither a configured route nor the last successful route is evidence of being online', () => {
-  const mac = { id: 'a', name: 'A', mode: 'automatic', lastPath: 'relay', canSend: false } as const;
+test('only the send flag selects the access label', () => {
+  const mac = { id: 'a', name: 'A', canSend: true, singleThread: false };
   const zh = strings('zh');
-  const legacy = hostMonitor({});
-  legacy.show([mac]);
-  assert.equal(hostDetail(mac, legacy.get('a'), zh), zh.readAccess);
+  assert.equal(hostDetail(mac, 'unknown', zh), '可发消息、派任务');
+  assert.equal(hostDetail({ ...mac, canSend: false }, 'unknown', zh), '只读');
+});
+
+test('neither a configured route nor the last successful route is evidence of being online', () => {
+  const mac = { id: 'a', name: 'A', mode: 'automatic', canSend: false, singleThread: false } as const;
+  const zh = strings('zh');
+  assert.equal(hostDetail(mac, 'unknown', zh), zh.readAccess);
   assert.equal(hostDetail(mac, 'offline', zh), '离线 · ' + zh.readAccess);
   assert.equal(hostDetail(mac, 'direct', zh), '在线 · 直连 · ' + zh.readAccess);
   assert.match(hostDetail(mac, 'relay', strings('en')), /^Online · Relay · /);
@@ -148,8 +155,8 @@ test('visible Macs share one presence stream per relay, only local candidates op
   assert.deepEqual(closed.sort(), ['1','2','peer']);
 });
 
-test('missing or ended relay feeds hide status and never fall back to old route metadata or peer dials', async () => {
-  const row = { ...relayHost('a'), name: 'A', lastPath: 'direct' as const, canSend: false };
+test('missing or ended relay feeds hide status and never fall back to old route metadata', async () => {
+  const row = { ...relayHost('a'), name: 'A', canSend: false, singleThread: false };
   const { monitor, reads, peers } = relayFixture();
   const zh = strings('zh');
   monitor.show([row]);
@@ -162,14 +169,6 @@ test('missing or ended relay feeds hide status and never fall back to old route 
   assert.equal(hostDetail(row, monitor.get('a'), zh), zh.readAccess);
   assert.deepEqual(peers, []);
   monitor.show([]);
-  const legacy = hostMonitor({
-    async startHostStatus() { assert.fail('legacy relay must not be probed'); },
-    async nextHostStatus() { return 'direct'; },
-    async endThread() {},
-  });
-  legacy.show([row]);
-  assert.equal(legacy.get(row.id), 'unknown');
-  legacy.show([]);
 });
 
 test('relay payloads are bounded and stale snapshots after scrolling are ignored', async () => {

@@ -1,8 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { strings } from '../src/copy.ts';
-import { libraryRows, modelIcon, type LibraryRow } from '../src/projects.ts';
-import { compatibleTransport } from '../src/transport.ts';
+import { libraryRows, modelIcon, statusColor, threadStatus, type LibraryRow } from '../src/projects.ts';
 
 const labels = strings('zh');
 const threads = [
@@ -14,6 +13,35 @@ const threads = [
 const keys = (rows: LibraryRow[]) => rows.map(row => row.key);
 const browse = (...expanded: [string, boolean][]) =>
   libraryRows(threads, 'all', '', new Map(expanded), labels);
+
+test('each conversation shows its specific status, including idle and both kinds of requests', () => {
+  const thread = { id: 'a', title: 'A' };
+  const requests = { ...thread, needsYou: true, pending: 1 };
+  const answer = threadStatus({ ...requests, status: 'waitingAnswer' });
+  const approval = threadStatus({ ...requests, status: 'waitingApproval' });
+  assert.equal(labels[answer], '待回答');
+  assert.equal(labels[approval], '待审批');
+  assert.equal(statusColor(answer), 'warning');
+  assert.equal(statusColor(approval), 'warning');
+  assert.equal(labels[threadStatus({ ...thread, status: 'running' })], '运行中');
+  assert.equal(labels[threadStatus({ ...thread, status: 'idle' })], '空闲');
+  assert.equal(threadStatus({ ...thread, status: 'limited' }), 'limited');
+  assert.equal(threadStatus({ ...thread, status: 'interrupted' }), 'interrupted');
+  assert.equal(threadStatus({ ...thread, status: 'waitingGate' }), 'waitingGate');
+  assert.equal(threadStatus(thread), 'unknownStatus');
+  assert.equal(threadStatus(requests), 'needsYou');
+  assert.equal(threadStatus({ ...requests, status: 'idle' }), 'needsYou');
+  for (const lifecycle of ['done', 'archived', 'later'] as const) {
+    assert.equal(threadStatus({ ...requests, lifecycle, status: 'waitingAnswer' }), lifecycle);
+  }
+});
+
+test('the running filter retains preparing, starting and waiting conversations with detailed statuses', () => {
+  const states = ['preparing', 'starting', 'waitingAnswer', 'waitingApproval', 'idle', 'interrupted'] as const;
+  const data = states.map((status, i) => ({ id: status, title: status, status, updatedAtMs: 10 - i }));
+  assert.deepEqual(keys(libraryRows(data, 'running', '', new Map(), labels)),
+    ['t:preparing', 't:starting', 't:waitingAnswer', 't:waitingApproval']);
+});
 
 test('recent comes first, with distinct same-name projects and no repeated conversations', () => {
   assert.deepEqual(keys(browse()), ['recent', 't:c', 't:b', 't:a', 't:d', 'projects', 'p:p1', 'p:p2']);
@@ -34,7 +62,7 @@ test('search matches names, titles and localized fallback labels across collapse
 
 test('attention, pinning, delegates, lifecycle and filters follow the Mac sidebar', () => {
   const data = [
-    { id: 'a', title: 'A', needsYou: true, status: 'waiting' },
+    { id: 'a', title: 'A', needsYou: true, status: 'waitingAnswer' },
     { id: 'b', title: 'B', pinned: true, pending: 2 },
     { id: 'c', title: 'C', delegated: true, status: 'queued' },
     { id: 'd', title: 'D', pinned: true, delegated: true },
@@ -66,19 +94,11 @@ test('recent preview expands in order and never truncates search results', () =>
 });
 
 test('use hardware family before custom host names and support old pairing records', () => {
-  assert.equal(modelIcon({ id: '1', name: 'Office', model: 'Mac Studio' }), 'studio');
-  assert.equal(modelIcon({ id: '2', name: 'Home MacBook Air' }), 'air');
-  assert.equal(modelIcon({ id: '3', name: 'mac-mini' }), 'mini');
-  assert.equal(modelIcon({ id: '4', name: 'Office' }), 'unknown');
-});
-
-test('configured pairing needs both validation and the route-aware native method', () => {
-  const stub = async () => {};
-  const current = { contractVersion: 2, listHosts: stub, forget: stub, listThreads: stub,
-    conversation: stub, send: stub, validAddress: stub, pairConfigured: stub };
-  assert.equal(compatibleTransport(current), current);
-  assert.equal(compatibleTransport({ ...current, validAddress: undefined }), null);
-  assert.equal(compatibleTransport({ ...current, pairConfigured: undefined, pair: stub }), null);
+  const host = { canSend: true, singleThread: false };
+  assert.equal(modelIcon({ ...host, id: '1', name: 'Office', model: 'Mac Studio' }), 'studio');
+  assert.equal(modelIcon({ ...host, id: '2', name: 'Home MacBook Air' }), 'air');
+  assert.equal(modelIcon({ ...host, id: '3', name: 'mac-mini' }), 'mini');
+  assert.equal(modelIcon({ ...host, id: '4', name: 'Office' }), 'unknown');
 });
 
 test('projects authorized for creation stay visible before the first conversation exists', () => {

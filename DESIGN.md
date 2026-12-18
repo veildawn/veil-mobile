@@ -3,6 +3,9 @@ name: Veil Mobile
 description: A Codex-style conversation reader and composer for phones and tablets.
 colors:
   canvas: "#FFFFFF"
+  bubble: "#FFF3ED"
+  bubble-ink: "#90401A"
+  activity-icon: "#909090"
   prompt: "#DCE8FC"
   prompt-ink: "#0F2747"
   disclosure: "#1D559F"
@@ -30,6 +33,9 @@ colors:
   attention-dark: "#30251B"
   warning-dark: "#FFBB64"
   canvas-dark: "#121212"
+  bubble-dark: "#42291E"
+  bubble-ink-dark: "#FFD7BC"
+  activity-icon-dark: "#A0A0A0"
   prompt-dark: "#193E76"
   prompt-ink-dark: "#F2F6FD"
   disclosure-dark: "#BCD9FF"
@@ -75,8 +81,8 @@ typography:
     letterSpacing: "-0.25px"
   message:
     fontFamily: "system-ui"
-    fontSize: "16px"
-    lineHeight: "24px"
+    fontSize: "16.5px"
+    lineHeight: "26px"
   input:
     fontFamily: "system-ui"
     fontSize: "17px"
@@ -149,11 +155,11 @@ components:
     typography: "{typography.thread}"
     padding: "9px 4px"
   prompt:
-    backgroundColor: "{colors.prompt}"
-    textColor: "{colors.prompt-ink}"
+    backgroundColor: "{colors.bubble}"
+    textColor: "{colors.bubble-ink}"
     typography: "{typography.message}"
     rounded: "{rounded.bubble}"
-    padding: "11px 14px"
+    padding: "9px 15px"
   reply:
     textColor: "{colors.ink}"
     typography: "{typography.message}"
@@ -181,7 +187,7 @@ components:
 
 **Creative North Star: "The Codex Conversation"**
 
-The transcript leads. A blue prompt sits on the right and the reply starts at the left margin. Readers can select a paragraph, open a diff and copy code without losing the surrounding explanation.
+The transcript leads. A warm peach prompt sits on the right and the reply starts at the left margin. Readers can select a paragraph, open a diff and copy code without losing the surrounding explanation.
 
 The conversation header places the Mac and project beneath a left-aligned title. The bottom edge holds either a two-row composer or a short explanation of view-only access. Both keep refresh within reach.
 
@@ -197,7 +203,7 @@ Follow system appearance. The light tokens and their `-dark` counterparts map to
 
 ### Primary
 
-- **Action and action ink** provide the strongest contrast for pairing and the copy confirmation. Match the Mac prompt, input, focus ring and blue Send control in both appearances. Disabled send uses a gray fill.
+- **Action and action ink** provide the strongest contrast for pairing and the copy confirmation. Match the Mac input, focus ring and blue Send control in both appearances. Disabled send uses a gray fill.
 - **Addition and danger** distinguish inserted and removed lines. Danger also marks errors and destructive actions.
 
 ### Neutral
@@ -215,7 +221,7 @@ Use the platform text face with native language fallback. Use Menlo on iOS and m
 ### Hierarchy
 
 - The Veil title and pairing heading identify entry screens. Centered navigation labels share their weight with Mac names.
-- Messages and the composer share a 24-unit line height. Use semibold for emphasis and the larger heading style for the first two Markdown levels.
+- Use a 26-unit line height for messages and 24 for the composer. Use semibold for emphasis and the larger heading style for the first two Markdown levels.
 - Use medium text for conversation titles, regular body text for instructions, meta for draft previews and small for the Mac subtitle.
 - Inline code runs at 15. Fenced code uses a tighter line height. The selectable fingerprint uses 22 with 2 units of tracking.
 
@@ -247,8 +253,9 @@ Use hairlines between device rows. Use a one-unit outline for code and the compo
 - **Buttons.** Stack the primary scan action above manual entry on the pairing screen. Keep photo selection in the fixed scanner header only, even when camera access is denied. Use a minimum height of 52, reduce opacity when pressed or disabled, and show a spinner while busy.
 - **Scanner.** Extend the camera to all screen edges. Keep controls inside safe areas, with Back and Photos above the central guide and manual entry below it. Stop the sweep for Reduce Motion. Keep the scanner open for another attempt when a code is unrecognized.
 - **Pairing.** Android and Expo Go label the preview action “Check a pairing code”. In the iOS development build, ask people to wait for the fingerprint before approving on the Mac. If it fails to load, offer a retry on the phone and explain how to decline on the Mac. If the build lacks fingerprint support, explain how to decline and update Veil.
-- **Transcript.** Leave the empty transcript blank and keep the project name in the navigation bar. Long pressing a prompt opens selection, copy and draft actions. Cap prompts at 73% of the column inside the gutters. Display prompts and replies in full. Render Markdown images and players in reading order. Respect Reduce Motion. Place Copy, Quote when available, and Share below each final reply. Tap a progress update to show its actions. Render these actions at 16 units with 30 units between centers. Align the first glyph with the text. Keep adjacent targets separate and preserve the full 44 or 48 units of touch height. Quote places a removable two-line preview above the editable draft. Send quotes in order as Markdown before the reply. Mark quoted text with the quote icon and quieter 14-unit type directly on the composer or prompt surface. Separate the reply with a horizontal hairline. Keep the composer quote and close icons aligned with the add and send buttons. Copy shows a check for 1.6 seconds.
-- **Activity.** Group consecutive completed commands or image views within one turn. Keep running and failed steps separate. Use a muted outline icon and inline chevron. Indent open rows along a hairline. Load details only on expansion with explicit Mac permission. Offer separate copy actions for the command and output, a wrap toggle and image thumbnails that open the original on tap with media permission.
+- **Transcript.** Leave the empty transcript blank and keep the project name in the navigation bar. Long pressing a prompt opens selection, copy and draft actions. Cap prompts at 68% of the column inside the gutters. Display prompts and replies in full. Render Markdown images and players in reading order. Respect Reduce Motion. Place Copy, Quote when available, and Share below each final reply. Tap a progress update to show its actions. Render these actions at 16 units with 30 units between centers. Align the first glyph with the text. Keep adjacent targets separate and preserve the full 44 or 48 units of touch height. Quote places a removable two-line preview above the editable draft. Send quotes in order as Markdown before the reply. Mark quoted text with the quote icon and quieter 14-unit type directly on the composer or prompt surface. Separate the reply with a horizontal hairline. Keep the composer quote and close icons aligned with the add and send buttons. Copy shows a check for 1.6 seconds.
+- **Activity.** Use one muted row per activity and show a chevron only when details exist. Use the tool name or target supplied by the host. Group consecutive completed calls with the same name, identical command summaries or image views within one turn. Keep running and failed steps separate. Show duration in the expanded command and page through repeated commands individually. Load details only on expansion with explicit Mac permission. Offer separate copy actions for the command and output, a wrap toggle and image thumbnails that open the original on tap with media permission.
+- **Agent handoffs.** Match the Mac timeline with a centered title between two rules. Pair each agent mark with its name and emphasize the destination. Let long labels wrap. Show the summary below the title when available and offer a disclosure only when the Mac supplies handoff text.
 - **Code and diffs.** Show code directly with its fence language or the localized fallback and a separate Copy action. Start plans and activity groups collapsed. Derive counts only from diff and patch fences.
 - **Composer.** Place Add, the input and Send on one row. Draw 20-unit icons with rounded 1.75-unit strokes. Below the field, give the model, reasoning effort, permissions and remaining quota separate controls. Float effort and usage popups over the conversation without moving the input. Mark the current effort with a checkmark. Use the same effort popup in the model picker. Compact permission labels to icons when space is tight. Use orange for full access. Show Camera, Photos and Files above Add. Keep Refresh in the top capsule. Accept attachments without text. Show a spinner during delivery and retain an unconfirmed draft with a retry action.
 - **Thinking.** Follow the Mac thinking orb at 18 points and 30 fps. Morph the blue sphere into a dotted V and back every 8.24 seconds. Show the static V when Reduce Motion is enabled.

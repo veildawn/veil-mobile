@@ -29,8 +29,8 @@ export function useProviders(host: PairedHost, enabled = true) {
   useEffect(() => {
     let active = true;
     set(undefined);
-    if (!enabled) return;
-    void transport?.providers?.(host.id).then(raw => {
+    if (!enabled || !transport) return;
+    void transport.providers(host.id).then(raw => {
       if (active) set(JSON.parse(raw).providers ?? []);
     }).catch(() => { if (active) set([]); });
     return () => { active = false; };
@@ -69,7 +69,7 @@ export function useQuota(host: PairedHost, instanceId: string | undefined, catal
   useEffect(() => {
     let active = true;
     set(undefined);
-    if (!instance || !transport?.usage) return;
+    if (!instance || !transport) return;
     void transport.usage(host.id, instance).then(raw => {
       if (!active) return;
       const account: Account = JSON.parse(raw).account ?? {};
@@ -78,7 +78,7 @@ export function useQuota(host: PairedHost, instanceId: string | undefined, catal
     }).catch(() => { if (active) set({ instance, account: null }); });
     return () => { active = false; };
   }, [attempt, host.id, instance, transport, updatePlan]);
-  if (!instance || !provider || !transport?.usage) return;
+  if (!instance || !provider || !transport) return;
   const label = agentLabel(provider, providers ?? []);
   const primary = account?.usage?.[0];
   const remaining = primary && left(primary);

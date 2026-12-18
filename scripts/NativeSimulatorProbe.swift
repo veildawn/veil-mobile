@@ -53,6 +53,18 @@ import UIKit
             guard try await create() == created, created != thread.id else {
                 output("result", "Failed: repeated project creation"); return
             }
+            let rowWatch = try await restored.subscribe(hostID: paired.id, threadID: created, window: 1)
+            let row = try await restored.nextThreadStatus(rowWatch)
+            guard row.id == created, row.status == .idle else {
+                output("result", "Failed: initial list status"); return
+            }
+            try await transport.manageThread(hostID: paired.id, threadID: created, action: "pin",
+                                             value: "true", requestID: "pin-example")
+            let pinned = try await restored.nextThreadStatus(rowWatch)
+            await restored.endThread(rowWatch)
+            guard pinned.id == created, pinned.pinned else {
+                output("result", "Failed: live list change"); return
+            }
             let watch = try await restored.subscribe(hostID: paired.id, threadID: created)
             let initial = try await restored.nextUpdate(watch)
             guard case .snapshot = initial.kind, initial.snapshot.thread.id == created, initial.snapshot.thread.selection.model == model.id else {
@@ -63,9 +75,25 @@ import UIKit
                                      route: .with { $0.instanceID = source.id; $0.model = model.id })
             var bodies: [String: String] = [:]
             var kinds: [String: VPItemKind] = [:]
+            var answered = false, approved = false
             for _ in 0..<60 {
                 let update = try await restored.nextUpdate(watch)
                 guard case .delta = update.kind else { output("result", "Failed: expected delta"); return }
+                for request in update.delta.requests where request.status == .open {
+                    guard request.presentThreadID == created else { output("result", "Failed: request scope"); return }
+                    let decision: String
+                    switch request.kind {
+                    case .question where request.questions.first?.id == "choice":
+                        decision = #"{"kind":"DECISION_KIND_ANSWER","answers":[{"questionId":"choice","values":["A"]}]}"#
+                        answered = true
+                    case .commandApproval where request.command == "echo example":
+                        decision = #"{"kind":"DECISION_KIND_ACCEPT","optionId":"accept"}"#
+                        approved = true
+                    default: output("result", "Failed: unexpected request"); return
+                    }
+                    try await transport.respond(hostID: paired.id, threadID: created, requestID: request.id,
+                                                decision: decision, key: UUID().uuidString)
+                }
                 for row in update.delta.items {
                     kinds[row.id] = row.kind
                     if !row.text.isEmpty { bodies[row.id] = row.text }
@@ -75,7 +103,8 @@ import UIKit
                     else { bodies[op.itemID, default: ""] += op.text }
                 }
                 if bodies.contains(where: { kinds[$0.key] == .userMessage && $0.value == text }) &&
-                    bodies.contains(where: { kinds[$0.key] == .assistantMessage && $0.value == "Replay-only reply to the paired phone." }) {
+                    bodies.contains(where: { kinds[$0.key] == .assistantMessage && $0.value.hasSuffix("![Preview](./图%20片.png) [Audio](large.wav)") }) {
+                    guard answered && approved else { output("result", "Failed: missing phone decisions"); return }
                     await restored.endThread(watch)
                     let reconnect = try await restored.subscribe(hostID: paired.id, threadID: created)
                     let latest = try await restored.nextUpdate(reconnect)
@@ -86,7 +115,7 @@ import UIKit
                           try latest.jsonString().contains("ITEM_KIND_USER_MESSAGE") else {
                         output("result", "Failed: reconnect or history"); return
                     }
-                    for level in ["read", "create"] {
+                    for level in ["read", "send"] {
                         let id = try await restored.subscribe(hostID: paired.id)
                         output("access", level)
                         do {
@@ -98,7 +127,9 @@ import UIKit
                         _ = try await restored.nextUpdate(fresh)
                         await restored.endThread(fresh)
                         let current = try await restored.listHosts().first?.grant
-                        guard current?.canCreate == (level == "create"), current?.canSend == (level == "create") else {
+                        guard current?.canCreate == (level == "send"), current?.canSend == (level == "send"),
+                              current?.canManage == (level == "send"), current?.canViewMedia == true,
+                              current?.canViewDetails == true else {
                             output("result", "Failed: permission refresh"); return
                         }
                         if level == "read" {
@@ -106,9 +137,26 @@ import UIKit
                                 _ = try await create()
                                 output("result", "Failed: read-only project creation"); return
                             } catch PhoneLinkError.denied {}
+                            guard let item = latest.snapshot.items.first(where: { $0.kind == .assistantMessage }),
+                                  let home = item.text.firstMatch(of: #/!\[Home\]\((/tmp/vp-mobile-[^/]+/home.png)\)/#) else {
+                                output("result", "Failed: missing reply"); return
+                            }
+                            for path in [String(home.1), "./图 片.png", "large.wav"] {
+                                let id = UUID().uuidString
+                                let uri = try await restored.messageMedia(hostID: paired.id, threadID: created, itemID: item.id, path: path, id: id)
+                                let file = URL(string: uri)!
+                                let bytes = try Data(contentsOf: file)
+                                guard path.hasSuffix(".png") ? UIImage(data: bytes) != nil : bytes.count == (4 << 20) + 12 else {
+                                    output("result", "Failed: media bytes"); return
+                                }
+                                await restored.releaseMedia(id)
+                                guard !FileManager.default.fileExists(atPath: file.path) else {
+                                    output("result", "Failed: media cleanup"); return
+                                }
+                            }
                         }
                     }
-                    output("result", "Passed: iOS Keychain, model, live device status, direct path, idempotent project conversation, selected model, live cross-client VP deltas, reconnect, pagination and permission changes without pairing.")
+                    output("result", "Passed: updated temporary screenshot, workspace image, multi-chunk audio, cleanup, iOS Keychain, model, live device status, direct path, idempotent project conversation, selected model, live cross-client VP deltas, reconnect, pagination and permission changes without pairing.")
                     return
                 }
             }
