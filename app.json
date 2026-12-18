@@ -3,12 +3,13 @@
     "name": "Veil",
     "slug": "veil-mobile",
     "icon": "./assets/Veil.png",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "scheme": "veil-mobile",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "com.veildawn.code.mobile",
+      "buildNumber": "2",
       "supportsTablet": true,
       "infoPlist": {
         "NSLocalNetworkUsageDescription": "Connect to the Mac you pair in Veil.",
