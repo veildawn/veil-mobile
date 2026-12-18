@@ -18,7 +18,7 @@ export function newRequestId() {
 }
 
 export function useConversation(host: PairedHost, thread: VeilThread) {
-  const { transport, dispatch, drafts } = useSession();
+  const { transport, dispatch, drafts, setHosts } = useSession();
   const [page, setPage] = useState<Timeline>({ messages: [] });
   const [loading, setLoading] = useState<'refresh' | 'older' | null>('refresh');
   const [waiting, setWaiting] = useState(false);
@@ -48,12 +48,20 @@ export function useConversation(host: PairedHost, thread: VeilThread) {
 
   useEffect(() => {
     if (!live || !focused || !foreground) return;
-    generation.current++;
+    const current = ++generation.current;
     setLoading('refresh');
     setFailed(false);
     const stop = watchConversation(transport, host.id, thread.id, update => {
       setPage(old => applyUpdate(old, update, thread.id));
       if (update.snapshot) {
+        // The authenticated handshake preceding each snapshot refreshed the
+        // native grant. Ignore late reads after navigation or backgrounding.
+        void transport.listHosts().then(rows => {
+          const paired = rows.find(item => item.id === host.id);
+          if (current === generation.current && paired) {
+            setHosts(old => old.map(item => item.id === host.id ? paired : item));
+          }
+        }).catch(() => {});
         setLoading(now => now === 'refresh' ? null : now);
         setReconnecting(false);
       }
@@ -62,7 +70,7 @@ export function useConversation(host: PairedHost, thread: VeilThread) {
       setLoading(now => now === 'refresh' ? null : now);
     });
     return () => { generation.current++; stop(); };
-  }, [transport, live, focused, foreground, host.id, thread.id, reload]);
+  }, [transport, live, focused, foreground, host.id, thread.id, reload, setHosts]);
 
   function refresh() {
     setReload(n => n + 1);

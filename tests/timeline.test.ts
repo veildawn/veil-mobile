@@ -1,8 +1,39 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { watchConversation } from '../src/live.ts';
+import { watchAccess, watchConversation } from '../src/live.ts';
 import { applyUpdate, readPage, timelineRows, type Timeline } from '../src/timeline.ts';
-import type { VPItem } from '../src/transport.ts';
+import type { VeilHostTransport, VPItem } from '../src/transport.ts';
+
+test('permission changes reconnect only the selected host and late grants are ignored', async () => {
+  const stub = async (): Promise<never> => { throw new Error('unexpected operation'); };
+  const closed: string[] = [];
+  const delivered: boolean[] = [];
+  let n = 0;
+  const change = Promise.withResolvers<void>();
+  const next = Promise.withResolvers<void>();
+  const transport: VeilHostTransport = {
+    contractVersion: 1, pair: stub, forget: stub, listThreads: stub, conversation: stub, send: stub,
+    subscribeAccess: async () => String(++n),
+    listHosts: async () => [{ id: 'other', name: 'Other', canSend: true }, { id: 'mac', name: 'Mac', canSend: n === 2 }],
+    waitForAccessChange: id => id === '1' ? change.promise : next.promise,
+    endThread: async id => { closed.push(id); },
+  };
+  const ready = Promise.withResolvers<void>();
+  const stop = watchAccess(transport, 'mac', row => {
+    delivered.push(!!row.canSend);
+    if (delivered.length === 2) ready.resolve();
+  });
+  await new Promise(r => setImmediate(r));
+  change.resolve();
+  await ready.promise;
+  stop();
+  next.resolve();
+  const stopEarly = watchAccess(transport, 'mac', () => assert.fail('stale access'));
+  stopEarly();
+  await new Promise(r => setImmediate(r));
+  assert.deepEqual(closed, ['1', '2', '3']);
+  assert.deepEqual(delivered, [false, true]);
+});
 
 function item(id: string, kind = 'ASSISTANT_MESSAGE', text = ''): VPItem {
   return { id, threadId: 't', turnId: 'one', ordinal: id, text, kind: 'ITEM_KIND_' + kind };

@@ -6,11 +6,11 @@ An Expo SDK 58 client (Expo 58.1.4, React Native 0.88.2 and React 19.3.0) for a 
 
 On first launch or when adding a Mac, open **Settings → Host → Phone Access** on the Mac. On your phone, tap **Scan pairing QR code** or **Use a pairing code**. Veil automatically uses the direct addresses and available relay information from the code. Compare the fingerprint and approve the phone on the Mac to save the connection.
 
-[Full-screen scanner](design/screens/scanner-photo.png) · [Scanner video](design/screens/scanner.mp4) · [Choosing a photo](design/screens/pairing-photo.png). These iOS Simulator previews use a simulated camera feed, a test QR code and simulated Mac approval.
+[Full-screen scanner](design/screens/scanner-photo.png) · [Scanner video](design/screens/scanner.mp4) · [Pairing flow](design/screens/pairing-flow.png) · [Pairing animations](design/screens/pairing-motion.mp4). These iOS Simulator previews use a simulated camera feed, a test QR code and simulated Mac approval.
 
 - Leave **Advanced connection settings** blank for automatic routing. To use a specific direct socket, enter an IP address and UDP port such as `192.0.2.1:1234` or `[2001:db8::1]:1234`.
 - Center the QR code on your Mac in the full-screen scanner. Tap **Use a pairing code** at the bottom to switch to manual entry.
-- Tap **Choose from Photos** at the top right of the scanner or on the manual entry screen. The phone reads the image locally without camera access. If the image contains multiple distinct pairing codes, crop it to one code and try again.
+- Tap **Scan pairing QR code**, then **Choose from Photos** at the top right of the scanner. The phone reads the image locally without camera access. If the image contains multiple distinct pairing codes, crop it to one code and try again.
 - Entering an HTTPS address pins the relay to that origin. A mismatch stops pairing. Keep the relay registration code on the Mac.
 - Open **… → Connection settings** next to a Mac to review the address. Changes require a new pairing code from that Mac.
 
@@ -18,13 +18,13 @@ The device icon shows the Mac family. Green links indicate a direct connection a
 
 ## Using conversations
 
-[Conversation preview](design/screens/timeline/refined.png) · [Create in a project, choose a model and check usage](design/screens/timeline/controls.png) · [All 11 message kinds](design/screens/timeline/overview.png) · [Dark mode](design/screens/timeline/refined-live-dark.png). These iOS Simulator captures use synthetic data.
+[Conversation preview](design/screens/timeline/refined.png) · [New conversation](design/screens/new-conversation.png) · [Empty conversation](design/screens/empty-conversation.png) · [Models and usage](design/screens/timeline/refined-model.png) · [All 11 message kinds](design/screens/timeline/overview.png) · [Dark mode](design/screens/timeline/refined-live-dark.png). These iOS Simulator captures use synthetic data.
 
 - With one paired Mac, Veil opens its conversation list directly. With several, choose a Mac first. Tap the device name above the list to switch, or go back to add or forget a Mac.
-- Check **Needs you** for attention requests. **Recent** comes before **Projects**, with pinned conversations first, then latest activity. When projects are available, tap **Show all recent conversations** to see more than five. Expanding a project moves its conversations out of Recent. Conversations without a project remain in Recent.
-- Search project names or conversation titles, or filter by **Needs you** or **Running**. Expand **Done & archived** to read inactive conversations. Reopen them on the Mac to send messages. The list refreshes while visible. Pull down for an immediate update. Open a conversation to subscribe to live updates. Load older messages at the top. Returning to the foreground or reconnecting restores a fresh snapshot.
+- Check **Needs attention** for attention requests. **Recent** comes before **Projects**, with pinned conversations first, then latest activity. When projects are available, tap **View all** to see more than five. Expanding a project moves its conversations out of Recent. Conversations without a project remain in Recent.
+- Search project names or conversation titles, or filter by **Needs attention** or **Running**. Expand **Done & archived** to read inactive conversations. Reopen them on the Mac to send messages. The list refreshes while visible. Pull down for an immediate update. Open a conversation to subscribe to live updates. Load older messages at the top. Returning to the foreground or reconnecting restores a fresh snapshot.
 - Tap the model in the composer or the conversation title for model and quota details. In a direct conversation, choose another supported model on the same agent for just the next message. Usage windows and credits depend on the agent.
-- Tap the compose icon beside a project to select a model and start a supervised conversation in its main workspace. New pairings need sending and creation enabled on the Mac. Existing text-only grants need re-pairing for creation.
+- Expand a project and tap **New conversation** at the top. Choose a model and tap **Create** to start a supervised conversation in the project folder. No title is required. On the Mac, open **Settings → Host → Phone Access** and select **Send and create conversations** next to the phone. You can switch back to **Read only** or **Send messages** at any time. The phone reconnects without pairing again. Both apps must use the same protocol version.
 - [iOS timeline preview](design/screens/timeline/timeline.mp4) uses synthetic messages. Command arguments, terminal output, full file paths, raw tool payloads and account identity stay on the Mac. Attachments are shown as summaries.
 - Copy, quote or share a reply. The options menu copies all loaded messages. Code blocks scroll horizontally, collapse and copy separately. Only `diff` and `patch` blocks show counts of added and removed lines.
 - Scroll up to pause automatic scrolling. Tap **New messages** above the composer to catch up. Tap a plan or activity heading to toggle its details.
@@ -43,6 +43,8 @@ npm run typecheck
 npm test
 npm run export:mobile
 ```
+
+On iOS 26 and later, the app uses `@expo/ui` buttons and `expo-glass-effect` for navigation controls, menus and the message composer. Earlier iOS versions keep solid surfaces. Android builds use [react-native-liquid-glassmorphism](https://github.com/himanshu-lal4/react-native-liquid-glassmorphism) for refraction on Android 13+, blur on Android 12 and tinted surfaces on older versions. Run `npm run android` to build the native module. Expo Go on Android shows solid controls.
 
 ### Native iOS build
 

@@ -4,9 +4,10 @@ import type { PairedHost, Project, VeilThread } from './transport.ts';
 export type Filter = 'all' | 'needsYou' | 'running';
 export type Section = 'needsYou' | 'recent' | 'closed' | 'projects';
 export type LibraryRow =
-  | { kind: 'section'; key: Section; count: number; expanded: boolean }
+  | { kind: 'section'; key: Section; count: number; expanded: boolean; more?: boolean }
   | { kind: 'project'; key: string; name: string; count: number; expanded: boolean }
-  | { kind: 'more' | 'empty'; key: string }
+  | { kind: 'create'; key: string; project: Project }
+  | { kind: 'empty'; key: string }
   | { kind: 'thread'; key: string; thread: VeilThread; subtitle?: string; nested: boolean };
 
 export function modelIcon(host: PairedHost) {
@@ -31,7 +32,7 @@ const previewSize = 5;
 // Expanded project rows and attention rows must never also appear in Recent.
 export function libraryRows(
   threads: readonly VeilThread[], filter: Filter, query: string,
-  expansion: ReadonlyMap<string, boolean>, copy: Copy, projects: Project[] = [],
+  expansion: ReadonlyMap<string, boolean>, copy: Copy, projects: Project[] = [], canCreate = false,
 ): LibraryRow[] {
   const needle = query.trim().toLocaleLowerCase();
   const filtered = !!needle || filter !== 'all';
@@ -65,9 +66,9 @@ export function libraryRows(
     }
   }
 
-  function section(key: Section, count: number) {
+  function section(key: Section, count: number, more = false) {
     const expanded = expansion.get(key) ?? key !== 'closed';
-    if (count) rows.push({ kind: 'section', key, count, expanded });
+    if (count) rows.push({ kind: 'section', key, count, expanded, more });
     return count > 0 && expanded;
   }
   function append(items: VeilThread[], nested = false, limit = items.length) {
@@ -86,21 +87,21 @@ export function libraryRows(
     append(recent);
     return rows;
   }
-  if (section('needsYou', waiting.length)) append(waiting, true);
-  if (section('recent', recent.length)) {
-    const truncate = groups.size > 0 && recent.length > previewSize;
+  if (section('needsYou', waiting.length)) append(waiting);
+  const truncate = groups.size > 0 && recent.length > previewSize;
+  if (section('recent', recent.length, truncate)) {
     append(recent, false, truncate && !expansion.get('more') ? previewSize : recent.length);
-    if (truncate) rows.push({ kind: 'more', key: 'more' });
   }
   if (section('projects', groups.size)) {
     for (const [id, group] of [...groups].sort((a, b) =>
       projectOrder.compare(a[1].name, b[1].name) || a[0].localeCompare(b[0]))) {
       const key = 'p:' + id, expanded = expansion.get(key) ?? false;
       rows.push({ kind: 'project', key, name: group.name, count: group.threads.length, expanded });
+      if (expanded && canCreate) rows.push({ kind: 'create', key: 'new:' + id, project: { id, name: group.name } });
       if (expanded && !group.threads.length) rows.push({ kind: 'empty', key: 'empty:' + id });
       if (expanded) append(group.threads, true);
     }
   }
-  if (section('closed', history.length)) append(history, true);
+  if (section('closed', history.length)) append(history);
   return rows;
 }

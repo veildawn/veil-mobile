@@ -22,13 +22,14 @@ const maintainPosition = { minIndexForVisible: 1 };
 
 export function Conversation({ navigation, route }: Page<'Conversation'>) {
   const { t, copy } = useUI();
-  const { host, thread } = route.params;
+  const { thread } = route.params;
+  const { transport, hosts } = useSession();
+  const host = hosts.find(item => item.id === route.params.host.id) ?? route.params.host;
   const chat = useConversation(host, thread);
   const { messages, loading, failed, canSend, sending, draft, edit } = chat;
   const fresh = !messages.length && !chat.olderCursor && canSend;
   const title = (chat.thread ? chat.thread.title : thread.title) || (fresh ? copy.newThread : copy.untitled);
   const rows = useMemo(() => timelineRows(messages), [messages]);
-  const { transport } = useSession();
   const [modelMenu, setModelMenu] = useState(false);
   const selection = chat.thread?.selection;
   const models = transport?.providers && selection?.instanceId;
@@ -42,6 +43,8 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
   }
   const pending = chat.thread?.pendingRequests || chat.thread?.status === 'THREAD_STATUS_WAITING_APPROVAL' ||
     chat.thread?.status === 'THREAD_STATUS_WAITING_ANSWER';
+  const starting = fresh && !failed && !chat.reconnecting && !chat.working && !pending && !chat.waiting;
+  const [compact, setCompact] = useState(false);
   const [menu, setMenu] = useState(false);
   const [showLatest, setShowLatest] = useState(false);
   const [copied, setCopied] = useState(false);
@@ -108,19 +111,19 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
 
   return <SafeAreaView style={shared.flex}>
     <KeyboardAvoidingView style={shared.boundary} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <NavBar title={title} subtitle={subtitle} titleAction={copy.modelQuota} signal={signal}
-        onTitlePress={models ? openModels : undefined} back={navigation.goBack}
+      <NavBar title={starting ? '' : title} subtitle={starting ? undefined : subtitle} titleAction={copy.modelQuota} signal={signal}
+        onTitlePress={!starting && models ? openModels : undefined} back={navigation.goBack}
         right={<IconButton name="more" label={copy.actions} onPress={() => { Keyboard.dismiss(); setMenu(true); }}
-          size={18} raised strong testID="conversation-options" />} />
+          size={16} raised strong testID="conversation-options" />} />
       {failed && <View style={s.inset}><Notice message={copy.conversationFailed} retry={chat.refresh} /></View>}
-      <View style={shared.flex}>
+      <View style={shared.flex} onLayout={({ nativeEvent }) => {
+        viewport.current = nativeEvent.layout.height;
+        setCompact(viewport.current < 400);
+        if (follow.current && messages.length) latest(false);
+      }}>
         <FlatList ref={list} data={rows} keyExtractor={message => message.id} style={shared.flex}
           keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
           maintainVisibleContentPosition={maintainPosition} contentContainerStyle={[s.timeline, !rows.length && s.emptyTimeline]}
-          onLayout={({ nativeEvent }) => {
-            viewport.current = nativeEvent.layout.height;
-            if (follow.current && messages.length) latest(false);
-          }}
           onScrollBeginDrag={() => { gesture.current = true; follow.current = false; }}
           onMomentumScrollBegin={() => { gesture.current = true; follow.current = false; }}
           onScrollEndDrag={({ nativeEvent: e }) => {
@@ -149,12 +152,14 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
               <Text style={[shared.meta, { color: t.secondary }]}>{copy.older}</Text>
             </Pressable>}
           </View>}
-          ListEmptyComponent={failed || chat.olderCursor || chat.working || chat.reconnecting ? undefined : loading ? <LoadingRows /> :
-            <View style={[shared.center, s.empty]}>
-              <Image source={require('../assets/illustrations/conversation.png')} style={s.plane}
+          ListEmptyComponent={failed || chat.olderCursor || chat.working || chat.reconnecting || pending || chat.waiting
+            ? undefined : loading ? <LoadingRows /> :
+            <View style={[shared.center, compact ? s.compact : s.empty]} testID="conversation-empty">
+              <Image source={require('../assets/illustrations/project.png')} style={compact ? s.smallFolder : s.folder}
                 resizeMode="contain" accessible={false} />
-              <Text accessibilityRole="header" style={[s.emptyTitle, { color: t.ink }]}>
-                {fresh ? copy.startThread : copy.noMessages}
+              <Text accessibilityRole="header" numberOfLines={2} ellipsizeMode="middle"
+                style={[s.emptyTitle, compact && s.smallTitle, { color: t.ink }]}>
+                {starting ? thread.projectName?.trim() || title : copy.noMessages}
               </Text>
             </View>}
           renderItem={({ item }) => <MessageBody message={item} quote={canSend && !sending ? quote : undefined}
@@ -204,9 +209,12 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
 const s = StyleSheet.create({
   timeline: { paddingHorizontal: 19, paddingTop: 6, paddingBottom: 14 },
   emptyTimeline: { flexGrow: 1, justifyContent: 'center' },
-  empty: { paddingBottom: 38, gap: 12 },
-  plane: { width: 154, height: 103 },
-  emptyTitle: { fontSize: 23, lineHeight: 32, fontWeight: '600', letterSpacing: -0.45, textAlign: 'center' },
+  empty: { gap: 10, paddingHorizontal: 12 },
+  compact: { gap: 6 },
+  folder: { width: 123, height: 82 },
+  smallFolder: { width: 84, height: 56 },
+  emptyTitle: { fontSize: 21, lineHeight: 28, fontWeight: '600', letterSpacing: -0.4, textAlign: 'center' },
+  smallTitle: { fontSize: 18, lineHeight: 24 },
   inset: { paddingHorizontal: 16 },
   toast: { position: 'absolute', bottom: 10, alignSelf: 'center', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20 },
   older: { alignSelf: 'center', flexDirection: 'row', gap: 6, alignItems: 'center', minHeight: target },

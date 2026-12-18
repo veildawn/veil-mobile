@@ -2,10 +2,14 @@ import { requireOptionalNativeModule } from 'expo';
 import { useCameraPermissions, scanFromURLAsync } from 'expo-camera';
 import * as Clipboard from 'expo-clipboard';
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, BackHandler, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import {
+  BackHandler, Image, Keyboard, KeyboardAvoidingView, Platform, Pressable, ScrollView,
+  StyleSheet, Text, TextInput, useWindowDimensions, View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Button, Icon, IconButton, shared, target, useUI } from './chrome';
-import { maxPairingCharacters, pairingRoute, readPairingQR, readPairingText } from './pairing';
+import { maxPairingCharacters, pairingRoute, pairingScene, readPairingQR, readPairingText } from './pairing';
+import { PairingArtwork } from './PairingArtwork';
 import { PairingScanner } from './PairingScanner';
 import { pickPairingPhoto } from './pairingPhoto';
 import type { PairedHost, VeilHostTransport } from './transport';
@@ -22,12 +26,14 @@ export function PairingSheet({
   paired: (host: PairedHost) => void;
 }) {
   const { t, copy } = useUI();
+  const { width, height, fontScale } = useWindowDimensions();
+  const compact = height < 650 || fontScale > 1.3;
   const [advanced, setAdvanced] = useState(false);
   const [address, setAddress] = useState('');
   const route = pairingRoute(address);
   const [text, setText] = useState('');
   const [notice, setNotice] = useState<Notice>();
-  const [scanning, setScanning] = useState(false);
+  const [scanning, setScanning] = useState<'camera' | 'unavailable' | null>(null);
   const [manual, setManual] = useState(false);
   const [opening, setOpening] = useState<Source>();
   const [busy, setBusy] = useState(false);
@@ -78,20 +84,19 @@ export function PairingSheet({
 
   function cameraUnavailable() {
     scanLock.current = true;
-    setScanning(false);
-    setManual(true);
-    setNotice({ text: copy.cameraDenied, kind: 'error' });
+    setScanning('unavailable');
+    setNotice(undefined);
   }
 
   function acceptScan(result: ReturnType<typeof readPairingQR>) {
     if (result.error) {
-      if (scanning) scanLock.current = false;
+      if (scanning === 'camera') scanLock.current = false;
       const text = copy[result.error];
       setNotice(current => current?.text === text ? current : { text, kind: 'error' });
       return;
     }
     scanLock.current = true;
-    setScanning(false);
+    setScanning(null);
     void submit(result.code);
   }
 
@@ -107,7 +112,7 @@ export function PairingSheet({
         const valid = await transport.validAddress(route.mode, route.address);
         if (attempt !== revision.current) return;
         if (!valid) {
-          setScanning(false);
+          setScanning(null);
           setNotice({ text: route.mode === 'direct' ? copy.invalidDirect : copy.invalidRelay, kind: 'error' });
           setAdvanced(true);
           return;
@@ -115,18 +120,18 @@ export function PairingSheet({
       }
       if (source === 'photo') {
         if (!requireOptionalNativeModule('ExponentImagePicker')) {
-          setScanning(false);
+          setScanning(null);
           setNotice({ text: copy.updateBuild, kind: 'error' });
           return;
         }
         const result = await pickPairingPhoto();
         if (attempt !== revision.current) return;
         if (result) acceptScan(result);
-        else if (scanning) scanLock.current = false;
+        else if (scanning === 'camera') scanLock.current = false;
         return;
       }
       if (source === 'manual') {
-        setScanning(false);
+        setScanning(null);
         setManual(true);
         return;
       }
@@ -146,11 +151,11 @@ export function PairingSheet({
       if (attempt !== revision.current) return;
       if (!authorized) return cameraUnavailable();
       scanLock.current = false;
-      setScanning(true);
+      setScanning('camera');
     } catch {
       if (attempt !== revision.current) return;
       if (source === 'photo') {
-        if (scanning) scanLock.current = false;
+        if (scanning === 'camera') scanLock.current = false;
         setNotice({ text: copy.photoFailed, kind: 'error' });
       } else cameraUnavailable();
     } finally {
@@ -207,7 +212,7 @@ export function PairingSheet({
     }
     if (scanning) {
       setNotice(undefined);
-      setScanning(false);
+      setScanning(null);
     } else if (manual && !busy) {
       setText('');
       setManual(false);
@@ -217,7 +222,8 @@ export function PairingSheet({
     }
   }
 
-  if (scanning) return <PairingScanner opening={!!opening} notice={notice?.text} close={requestClose}
+  if (scanning) return <PairingScanner opening={!!opening} cameraAvailable={scanning === 'camera'}
+    notice={notice?.text ?? (scanning === 'unavailable' ? copy.cameraDenied : undefined)} close={requestClose}
     photo={() => void begin('photo')} manual={() => void begin('manual')}
     unavailable={() => { if (!scanLock.current) cameraUnavailable(); }}
     scanned={data => {
@@ -226,24 +232,45 @@ export function PairingSheet({
 
   const approval = !transport?.fingerprint ? copy.fingerprintUnavailable :
     fingerprint ? copy.approve : fingerprint === null ? copy.fingerprintFailed : copy.fingerprintPending;
-  const title = busy ? copy.pairing : manual ? copy.manual :
+  const scene = pairingScene({ busy, fingerprint: transport?.fingerprint ? fingerprint : null,
+    manual, advanced, notice: notice?.kind });
+  const approvalTitle = scene === 'problem' ? copy.checkFailed : scene === 'inspect' ? copy.readingFingerprint : copy.pairing;
+  const title = busy ? approvalTitle : manual ? copy.manual :
     host?.name ?? (transport ? copy.pairingTitle : copy.previewAction);
   const help = busy ? approval : manual ? copy.manualBody : host ? copy.changeAddress : copy.pairingBody;
+  const entry = !busy && !manual;
+  const roomy = busy || (entry && !advanced);
+  const artSize = scene === 'scan' ? Math.min(compact ? 90 : 136, (width - 48) / 1.5) :
+    compact ? 60 : roomy ? 104 : 80;
   return <SafeAreaView style={[shared.flex, { backgroundColor: t.canvas }]} onAccessibilityEscape={requestClose}>
     <KeyboardAvoidingView style={shared.flex} behavior={Platform.OS === 'android' ? 'height' : undefined}>
-      <View style={s.top}>
-        {!busy && (manual || close ?
+      {!busy && <View style={s.top}>
+        {manual || close ?
           <IconButton name="back" label={copy.back} raised testID="pairing-close"
-            size={18} strong onPress={requestClose} /> :
-          <Text style={[shared.label, { color: t.ink }]}>{copy.brand}</Text>)}
-      </View>
-      <ScrollView automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled" contentContainerStyle={s.container}>
-        <View style={s.intro}>
-          {busy ? <ActivityIndicator size="large" color={t.ink} /> :
-            <Icon name={manual ? 'keyboard' : 'qr'} size={46} />}
+            size={16} strong onPress={requestClose} /> :
+          <View style={s.brand}>
+            <Image source={require('../assets/Veil.png')} style={s.logo} accessible={false} />
+            <Text style={[s.wordmark, { color: t.ink }]}>{copy.brand}</Text>
+          </View>}
+      </View>}
+      <ScrollView key={busy ? 'approval' : manual ? 'manual' : 'entry'}
+        automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled"
+        contentContainerStyle={[s.container, roomy && s.distributed]}>
+        <View style={[s.intro, roomy && s.hero, entry && roomy && s.entry]}>
+          <PairingArtwork scene={scene} size={artSize} />
           <Text accessibilityRole="header" accessibilityLiveRegion="polite"
             style={[s.title, { color: t.ink }]}>{title}</Text>
-          <Text style={[shared.body, s.centerText, { color: t.secondary }]}>{help}</Text>
+          {busy && fingerprint && <View style={[s.fingerprint, { backgroundColor: t.paper }]} accessible
+            accessibilityLabel={copy.compareFingerprint + ', ' + fingerprint.split('').join(' ')}>
+            <Text style={[shared.meta, s.centerText, { color: t.secondary }]}>{copy.compareFingerprint}</Text>
+            <Text selectable numberOfLines={1} adjustsFontSizeToFit
+              style={[shared.mono, s.fingerprintValue, { color: t.ink }]}>{fingerprint}</Text>
+          </View>}
+          <Text style={[s.help, s.centerText, { color: t.secondary }]}>{help}</Text>
+          {busy && fingerprint === null && transport?.fingerprint && <View style={s.retry}>
+            <Button secondary label={copy.retry} icon="refresh"
+              onPress={() => { setFingerprint(undefined); retryFingerprint(n => n + 1); }} />
+          </View>}
         </View>
         {manual && !busy && <View style={[s.inputRow, { backgroundColor: t.paper, borderColor: t.line }]}>
           <TextInput testID="pairing-code" accessibilityLabel={copy.pairingField}
@@ -263,11 +290,8 @@ export function PairingSheet({
           {notice.text}
         </Text>}
         {!busy && (manual ?
-          <>
-            <Button label={transport ? copy.pair : copy.checkCode} testID="pairing-submit" disabled={!!opening} onPress={() => void submit()} />
-            <Button secondary label={copy.photo} icon="photo" testID="pairing-photo"
-              onPress={() => void begin('photo')} busy={opening === 'photo'} disabled={!!opening && opening !== 'photo'} />
-          </> :
+          <Button label={transport ? copy.pair : copy.checkCode} testID="pairing-submit"
+            disabled={!!opening} onPress={() => void submit()} /> :
           <>
             <Button label={copy.scan} icon="qr" testID="pairing-scan" onPress={() => void begin('camera')}
               busy={opening === 'camera'} disabled={!!opening && opening !== 'camera'} />
@@ -275,8 +299,8 @@ export function PairingSheet({
               onPress={() => void begin('manual')} disabled={!!opening} />
             {transport?.contractVersion === 2 && <>
               <Pressable accessibilityRole="button" accessibilityState={{ expanded: advanced }}
-                testID="advanced" onPress={() => { setAdvanced(!advanced); setNotice(undefined); }}
-                style={[s.touch, shared.bar]}>
+                testID="advanced" disabled={!!opening} onPress={() => { Keyboard.dismiss(); setAdvanced(!advanced); setNotice(undefined); }}
+                style={[s.touch, shared.bar, s.advanced]}>
                 <Text style={[shared.meta, { color: t.secondary, flexShrink: 1 }]} numberOfLines={2}>
                   {address.trim() ? copy[route.mode] + ' · ' + address.trim() : copy.advanced}
                 </Text>
@@ -293,18 +317,13 @@ export function PairingSheet({
               </>}
             </>}
           </>)}
-        {busy && fingerprint === null && transport?.fingerprint && <Button secondary
-          label={copy.retry} icon="refresh" onPress={() => retryFingerprint(n => n + 1)} />}
-        {busy && fingerprint && <View style={[s.fingerprint, { borderColor: t.line }]} accessible
-          accessibilityLabel={copy.compareFingerprint + ': ' + fingerprint}>
-          <Text style={[shared.meta, s.centerText, { color: t.secondary }]}>{copy.compareFingerprint}</Text>
-          <Text selectable style={[shared.mono, s.fingerprintValue, { color: t.ink }]}>{fingerprint}</Text>
-        </View>}
-        <View style={s.scope}>
-          <Icon name="shield" size={16} color={t.secondary} />
-          <Text style={[shared.small, { flexShrink: 1, color: t.secondary }]}>
-            {transport ? copy.scope : copy.transportDetail}
-          </Text>
+        <View style={!busy && roomy && s.footer}>
+          <View style={s.scope}>
+            <Icon name="shield" size={14} color={t.secondary} />
+            <Text style={[shared.small, { flexShrink: 1, color: t.secondary }]}>
+              {transport ? copy.scope : copy.transportDetail}
+            </Text>
+          </View>
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
@@ -312,17 +331,27 @@ export function PairingSheet({
 }
 
 const s = StyleSheet.create({
-  top: { minHeight: 66, paddingHorizontal: 20, alignItems: 'flex-start', justifyContent: 'center',
+  top: { minHeight: 58, paddingHorizontal: 17, alignItems: 'flex-start', justifyContent: 'center',
     width: '100%', maxWidth: 492, alignSelf: 'center' },
+  brand: { flexDirection: 'row', gap: 8, alignItems: 'center', paddingLeft: 6 },
+  logo: { width: 23, height: 23, borderRadius: 6 },
+  wordmark: { fontSize: 20, fontWeight: '700', letterSpacing: -0.7 },
+  distributed: { flexGrow: 1 },
+  hero: { flexGrow: 1, justifyContent: 'center' },
+  entry: { justifyContent: 'flex-end', paddingBottom: 12 },
+  advanced: { alignSelf: 'center' },
+  footer: { flexGrow: 1, paddingTop: 12, justifyContent: 'flex-end' },
   override: { borderRadius: 16, paddingHorizontal: 14, paddingVertical: 12, flex: 0 },
-  container: { width: '100%', maxWidth: 492, alignSelf: 'center', paddingHorizontal: 24, paddingBottom: 32, gap: 12 },
-  intro: { alignItems: 'center', gap: 12, marginTop: 18, marginBottom: 14 },
-  title: { fontSize: 26, fontWeight: '700', letterSpacing: -0.6, textAlign: 'center', marginTop: 7 },
+  container: { width: '100%', maxWidth: 492, alignSelf: 'center', paddingHorizontal: 24, paddingBottom: 24, gap: 12 },
+  intro: { alignItems: 'center', gap: 9, marginTop: 14, marginBottom: 16 },
+  title: { fontSize: 23, fontWeight: '600', letterSpacing: -0.45, textAlign: 'center', marginTop: 5 },
+  help: { fontSize: 15, lineHeight: 22 },
   centerText: { textAlign: 'center' },
   touch: { minHeight: target, minWidth: target, alignItems: 'center', justifyContent: 'center', paddingHorizontal: 10 },
   inputRow: { flexDirection: 'row', alignItems: 'center', borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, padding: 4 },
   field: { flex: 1, minHeight: 48, fontSize: 16, paddingHorizontal: 10 },
-  fingerprint: { marginTop: 12, borderRadius: 16, borderWidth: 1, padding: 16, gap: 8, alignItems: 'center' },
-  fingerprintValue: { fontSize: 22, letterSpacing: 2, fontWeight: '600', textAlign: 'center' },
-  scope: { flexDirection: 'row', gap: 7, justifyContent: 'center', paddingHorizontal: 6, marginTop: 6 },
+  retry: { alignSelf: 'stretch', marginTop: 16 },
+  fingerprint: { width: '100%', maxWidth: 268, marginVertical: 10, borderRadius: 15, padding: 15, gap: 4 },
+  fingerprintValue: { fontSize: 23, letterSpacing: 1.8, fontWeight: '600', textAlign: 'center' },
+  scope: { flexDirection: 'row', gap: 7, justifyContent: 'center', paddingHorizontal: 4, marginTop: 6 },
 });

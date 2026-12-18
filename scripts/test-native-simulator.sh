@@ -25,7 +25,7 @@ cleanup() {
     touch "$fixture/stop" || true
     if [[ -n "$host_pid" ]]; then wait "$host_pid" || true; fi
     # The host fixture directory contains only synthetic test artifacts.
-    for file in invite approve pending-device stop; do rm -f "$fixture/$file"; done
+    for file in invite approve pending-device access stop; do rm -f "$fixture/$file"; done
     rmdir "$fixture" 2>/dev/null || true
   fi
   if [[ -n "$sim" ]]; then
@@ -98,6 +98,9 @@ if [[ ! -s "$fixture/invite" ]]; then echo 'Local host fixture did not start.' >
 install -m 600 "$fixture/invite" "$proof/invite"
 SIMCTL_CHILD_VEIL_FIXTURE_DIR="$proof" xcrun simctl launch "$sim" "$bundle"
 for j in {1..240}; do
+  if [[ -s "$proof/access" && ! -f "$fixture/access" ]]; then
+    mv "$proof/access" "$fixture/access"
+  fi
   if [[ -s "$proof/result" ]]; then cat "$proof/result"; echo; grep -q '^Passed:' "$proof/result"; exit; fi
   if [[ -s "$proof/phone-fingerprint" && -s "$fixture/pending-device" && ! -f "$proof/checked" ]]; then
     cmp -s "$proof/phone-fingerprint" "$fixture/pending-device" || { echo 'Device fingerprint mismatch.' >&2; exit 1; }

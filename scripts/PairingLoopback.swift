@@ -117,10 +117,18 @@ private struct EphemeralPhoneVault: PhoneVault {
         try MobilePairingWire.encodeInvite(onlyLocal).write(to: code, atomically: true, encoding: .utf8)
         let approvals = dir.appendingPathComponent("approve")
         let pendingFile = dir.appendingPathComponent("pending-device")
+        let accessFile = dir.appendingPathComponent("access")
         let done = dir.appendingPathComponent("stop")
         for _ in 0..<2_700 {
             if FileManager.default.fileExists(atPath: done.path) { return }
             let current: VPMobileRemoteStatusResponse = try await local.call(.mobileRemoteStatus)
+            if let device = current.devices.first, let level = try? String(contentsOf: accessFile, encoding: .utf8) {
+                let _: VPEmpty = try await local.call(.mobileRemoteSetAccess, VPMobileRemoteSetAccessRequest.with {
+                    $0.endpointID = device.endpointID
+                    $0.access = level == "create" ? .sendAndCreate : .readOnly
+                })
+                try FileManager.default.removeItem(at: accessFile)
+            }
             if current.hasPending {
                 let expected = String(current.pending.device.endpointID.prefix(10))
                 try expected.write(to: pendingFile, atomically: true, encoding: .utf8)
@@ -251,6 +259,38 @@ private struct EphemeralPhoneVault: PhoneVault {
         }
         try require(messages.filter { $0.role == "user" && $0.text == text }.count == 1, "delivered once")
         try require(messages.contains { $0.role == "assistant" && $0.text == reply }, "returned a real host response")
+        guard let endpoint = try await status().devices.first?.endpointID else { throw FixtureFailure.badFrame }
+        func change(_ access: VPMobileAccess) async throws {
+            let _: VPEmpty = try await local.call(.mobileRemoteSetAccess, VPMobileRemoteSetAccessRequest.with {
+                $0.endpointID = endpoint
+                $0.access = access
+            })
+        }
+        let previous = try await phone.subscribe(hostID: paired.id, threadID: permitted)
+        _ = try await phone.nextUpdate(previous)
+        try await change(.readOnly)
+        func requireClosed(_ id: String) async throws {
+            for _ in 0..<10 {
+                do { _ = try await phone.nextUpdate(id) }
+                catch { return }
+            }
+            throw FixtureFailure.check("old permission remained active")
+        }
+        try await requireClosed(previous)
+        let accessWatch = try await phone.subscribe(hostID: paired.id)
+        try require(try await phone.listHosts().first?.grant.canSend == false, "downgrade without pairing")
+        try await probe(invite, key: key, op: .mobileRemoteSetAccess, payload: VPMobileRemoteSetAccessRequest.with {
+            $0.endpointID = endpoint
+            $0.access = .send
+        }.serializedData())
+        try await change(.send)
+        try await requireClosed(accessWatch)
+        let live = try await phone.subscribe(hostID: paired.id, threadID: permitted)
+        _ = try await phone.nextUpdate(live)
+        let restored = try await phone.listHosts().first?.grant
+        try require(restored?.canSend == true && restored?.canCreate == false && restored?.threadID == permitted,
+                    "reconnected phone retained original scope")
+        await phone.endThread(live)
         let (_, readOnlyCode) = try await begin(false)
         async let readOnly = phone.pair(readOnlyCode, deviceName: "Fixture Phone")
         try await decision(true, fingerprint: fingerprint)

@@ -87,3 +87,26 @@ test('projects authorized for creation stay visible before the first conversatio
   assert.deepEqual(keys(rows), ['projects', 'p:empty', 'empty:empty']);
   assert.equal(rows[1]?.kind === 'project' && rows[1].count, 0);
 });
+
+test('creation comes first in each open, writable project and is absent in flat results', () => {
+  const open = new Map([['p:p1', true], ['p:zero', true]]);
+  const projects = [{ id: 'zero', name: 'Empty' }];
+  const list = (allowed: boolean, query = '') =>
+    libraryRows(threads, 'all', query, open, labels, projects, allowed);
+  const rows = list(true);
+  const project = rows.findIndex(row => row.key === 'p:p1');
+  assert.deepEqual(keys(rows.slice(project, project + 4)), ['p:p1', 'new:p1', 't:c', 't:a']);
+  assert.deepEqual(rows[project + 1], { kind: 'create', key: 'new:p1', project: { id: 'p1', name: 'Example' } });
+  const empty = rows.findIndex(row => row.key === 'p:zero');
+  assert.deepEqual(keys(rows.slice(empty, empty + 3)), ['p:zero', 'new:zero', 'empty:zero']);
+  assert.ok(!keys(rows).includes('new:p2'));
+  assert.ok(!list(false).some(row => row.kind === 'create'));
+  assert.ok(!list(true, 'Example').some(row => row.kind === 'create'));
+});
+
+test('recent header can reveal the full list when a legacy host omits project metadata', () => {
+  const data = Array.from({ length: 6 }, (_, i) => ({ ...threads[0]!, id: String(i) }));
+  const rows = libraryRows(data, 'all', '', new Map(), labels);
+  assert.ok(rows[0]?.kind === 'section' && rows[0].key === 'recent' && rows[0].more);
+  assert.equal(rows.filter(row => row.kind === 'thread').length, 5);
+});

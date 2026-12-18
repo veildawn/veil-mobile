@@ -85,7 +85,29 @@ import UIKit
                           try latest.jsonString().contains("ITEM_KIND_USER_MESSAGE") else {
                         output("result", "Failed: reconnect or history"); return
                     }
-                    output("result", "Passed: iOS Keychain, model, direct path, idempotent project conversation, selected model, live cross-client VP deltas, reconnect and pagination.")
+                    for level in ["read", "create"] {
+                        let id = try await restored.subscribe(hostID: paired.id)
+                        output("access", level)
+                        do {
+                            _ = try await restored.nextUpdate(id)
+                            output("result", "Failed: unexpected item on access connection")
+                            return
+                        } catch { /* The Mac closes the previous grant's connection. */ }
+                        let fresh = try await restored.subscribe(hostID: paired.id, threadID: created)
+                        _ = try await restored.nextUpdate(fresh)
+                        await restored.endThread(fresh)
+                        let current = try await restored.listHosts().first?.grant
+                        guard current?.canCreate == (level == "create"), current?.canSend == (level == "create") else {
+                            output("result", "Failed: permission refresh"); return
+                        }
+                        if level == "read" {
+                            do {
+                                _ = try await create()
+                                output("result", "Failed: read-only project creation"); return
+                            } catch PhoneLinkError.denied {}
+                        }
+                    }
+                    output("result", "Passed: iOS Keychain, model, direct path, idempotent project conversation, selected model, live cross-client VP deltas, reconnect, pagination and permission changes without pairing.")
                     return
                 }
             }

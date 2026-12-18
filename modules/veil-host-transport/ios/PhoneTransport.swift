@@ -29,7 +29,7 @@ struct PhoneHost: Codable, Sendable {
     let id: String
     let name: String
     let addresses: [String]
-    let grant: MobilePairingWire.Grant
+    var grant: MobilePairingWire.Grant
     var relay: MobilePairingWire.Relay? = nil
     var model: String?
     var lastPath: String?
@@ -278,7 +278,8 @@ actor PhoneTransport {
             cursor = reply.nextPageToken
         } while !cursor.isEmpty
         var projects: [VPProject] = []
-        if host.grant.canCreate || (host.grant.coversAllThreads && threads.contains(where: { !$0.projectID.isEmpty })) {
+        let current = try storedHost(hostID)
+        if current.grant.canCreate || (current.grant.coversAllThreads && threads.contains(where: { !$0.projectID.isEmpty })) {
             let reply: VPProjectListResponse = try await call(host, "project.list", request: VPEmpty())
             projects = reply.projects
             let names = Dictionary(reply.projects.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
@@ -362,19 +363,30 @@ actor PhoneTransport {
         }, command: cmd)
     }
 
-    private static func hello(_ sender: SendStream, _ receiver: RecvStream) async throws {
-        try await writeFrame(.with { $0.hello = .with {
+    // Only accept the authenticated Mac's own grant. Never replace the paired
+    // scope, identity or route, or resurrect a host forgotten during the handshake.
+    private func hello(_ sender: SendStream, _ receiver: RecvStream, host: PhoneHost) async throws -> MobilePairingWire.Grant {
+        try await Self.writeFrame(.with { $0.hello = .with {
             $0.version = VPProtocol.current
             $0.schemaFingerprint = VPProtocol.schemaFingerprint
         } }, to: sender)
-        let first = try await readFrame(from: receiver)
+        let first = try await Self.readFrame(from: receiver)
         guard case let .hello(hello) = first.kind, !hello.hasError,
-              hello.schemaFingerprint == VPProtocol.schemaFingerprint else { throw PhoneLinkError.incompatible }
+              hello.kind == .host, hello.schemaFingerprint == VPProtocol.schemaFingerprint else { throw PhoneLinkError.incompatible }
+        let grant = try host.grant.changingAccess(to: hello.mobileAccess)
+        var hosts = try storedHosts()
+        guard let i = hosts.firstIndex(where: { $0.id == host.id }),
+              hosts[i].grant == host.grant || hosts[i].grant == grant else { throw PhoneLinkError.disconnected }
+        if hosts[i].grant != grant {
+            hosts[i].grant = grant
+            try vault.write("hosts", data: JSONEncoder().encode(hosts))
+        }
+        return grant
     }
 
     private struct Watch {
         let hostID: String
-        let threadID: String
+        let threadID: String?
         let connection: Connection
         let sender: SendStream
         let receiver: RecvStream
@@ -383,16 +395,20 @@ actor PhoneTransport {
     }
     private var watches: [String: Watch] = [:]
 
-    func subscribe(hostID: String, threadID: String) async throws -> String {
+    // While browsing projects there is no thread stream. Keep just a VP
+    // handshake open so the Mac can invalidate access without polling.
+    func subscribe(hostID: String, threadID: String? = nil) async throws -> String {
         let host = try storedHost(hostID)
-        guard !pairInProgress, host.grant.permits(threadID) else { throw PhoneLinkError.denied }
+        guard !pairInProgress, threadID.map(host.grant.permits) ?? true else { throw PhoneLinkError.denied }
         let connection = try await connected(id: host.id, addresses: host.addresses, relay: host.relay,
                                              alpn: MobilePairingWire.messagingALPN)
         do {
             let watch = try await Self.withConnection(connection, timeout: .seconds(16)) {
                 let stream = try await connection.openBi()
                 let sender = stream.send(), receiver = stream.recv()
-                try await Self.hello(sender, receiver)
+                _ = try await self.hello(sender, receiver, host: host)
+                let watch = Watch(hostID: hostID, threadID: threadID, connection: connection, sender: sender, receiver: receiver)
+                guard let threadID else { return watch }
                 let payload = try VPThreadSubscribeRequest.with {
                     $0.threadID = threadID
                     $0.window = 60
@@ -404,10 +420,10 @@ actor PhoneTransport {
                     $0.op = VPOperation.threadSubscribe.rawValue
                     $0.payload = payload
                 } }, to: sender)
-                return Watch(hostID: hostID, threadID: threadID, connection: connection, sender: sender, receiver: receiver)
+                return watch
             }
             let id = UUID().uuidString
-            guard try storedHost(hostID).grant == host.grant else { throw PhoneLinkError.denied }
+            guard try storedHost(hostID).grant.threadID == host.grant.threadID else { throw PhoneLinkError.denied }
             watches[id] = watch
             return id
         } catch {
@@ -435,11 +451,13 @@ actor PhoneTransport {
         defer { heartbeat.cancel() }
         do {
             while true {
-                let frame = try await Self.withConnection(watch.connection, timeout: .seconds(watch.cursor == nil ? 12 : 45)) {
+                let initial = watch.threadID != nil && watch.cursor == nil
+                let frame = try await Self.withConnection(watch.connection, timeout: .seconds(initial ? 12 : 45)) {
                     try await Self.readFrame(from: watch.receiver)
                 }
                 guard watches[id] != nil else { throw PhoneLinkError.disconnected }
                 if case .pong = frame.kind { continue }
+                guard watch.threadID != nil else { throw PhoneLinkError.disconnected }
                 if case let .streamEnd(end) = frame.kind, end.error.code == VPErrorCode.notAuthorized { throw PhoneLinkError.denied }
                 guard case let .streamItem(event) = frame.kind, event.sid == 1 else { throw PhoneLinkError.disconnected }
                 if let cursor = watch.cursor, event.seq <= cursor { continue }
@@ -478,7 +496,9 @@ actor PhoneTransport {
             let stream = try await connection.openBi()
             let sender = stream.send()
             let receiver = stream.recv()
-            try await Self.hello(sender, receiver)
+            let grant = try await self.hello(sender, receiver, host: host)
+            if operation == VPOperation.turnSend.rawValue && !grant.canSend { throw PhoneLinkError.denied }
+            if operation == VPOperation.threadCreate.rawValue && !grant.canCreate { throw PhoneLinkError.denied }
             try await Self.writeFrame(.with { $0.request = .with {
                 $0.id = 1
                 $0.op = operation

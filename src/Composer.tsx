@@ -5,6 +5,7 @@ import {
   useWindowDimensions, type TextInputInstance,
 } from 'react-native';
 import { Icon, IconButton, Menu, MenuItem, shared, target, useUI } from './chrome';
+import { Glass, hasGlass } from './Glass';
 import { Agent } from './LibraryIcons';
 import { insertCode, tooLong } from './message';
 import type { Draft } from './state';
@@ -66,43 +67,45 @@ export function Composer({ draft, onEdit, onSend, input, quoteLast, refresh, ref
     {(retry || overLimit) && <Text style={[shared.meta, s.error, { color: t.danger }]} accessibilityLiveRegion="polite">
       {overLimit ? copy.tooLong : copy.sendFailed}
     </Text>}
-    <View style={[s.box, shared.shadow, { backgroundColor: t.surface, borderColor: focused ? t.secondary : t.line }]}>
-      <TextInput ref={input} multiline editable={!sending} testID="conversation-message"
-        accessibilityLabel={copy.message} placeholder={empty ? copy.firstMessage : copy.message} placeholderTextColor={t.secondary}
-        selectionColor={t.ink} value={value} onChangeText={onEdit} onFocus={() => setFocused(true)}
-        onBlur={() => setFocused(false)} onSelectionChange={e => { selection.current = e.nativeEvent.selection; }}
-        style={[s.input, { color: t.ink, maxHeight: height < 500 ? 68 : 144 }]} />
-      <View style={s.tools}>
-        <IconButton name="add" label={copy.insert} onPress={() => {
-          if (!focused) selection.current = { start: value.length, end: value.length };
-          Keyboard.dismiss();
-          setMenu(true);
-        }} disabled={sending} size={19} testID="composer-add" />
-        {(!model || !compact) && <IconButton name="code" label={copy.insertCode} color={t.secondary}
-          size={19} onPress={() => code()} disabled={sending} testID="composer-code" />}
-        {model && <Pressable testID="composer-model" accessibilityRole="button" hitSlop={{ top: 5, bottom: 5 }}
-          accessibilityLabel={copy.modelQuota + ', ' + model.name} onPress={model.open}
-          style={({ pressed }) => [s.model, { backgroundColor: pressed ? t.tint : t.paper }]}>
-          <Agent driver={model.driver} />
-          <Text numberOfLines={1} style={[shared.small, s.modelName, { color: t.ink }]}>{model.name}</Text>
-          <Icon name="down" size={10} strong color={t.secondary} />
-        </Pressable>}
-        <View style={{ flexGrow: 1, minWidth: 2 }} />
-        {jumpToLatest && !unread && <IconButton name="latest" label={copy.latest} onPress={jumpToLatest}
-          testID="conversation-latest" size={17} strong />}
-        {focused && (!jumpToLatest || unread || !compact) && <IconButton name="hideKeyboard" label={copy.hideKeyboard} size={19}
-          color={t.secondary} onPress={Keyboard.dismiss} />}
-        {!model && <IconButton name="refresh" label={copy.refresh} color={t.secondary} onPress={refresh}
-          busy={refreshing} disabled={sending} size={17} testID="conversation-refresh" />}
-        <Pressable accessibilityRole="button" accessibilityLabel={sending ? copy.sending : retry ? copy.retry : copy.send}
-          testID="conversation-send" disabled={disabled} accessibilityState={{ disabled, busy: sending }}
-          onPress={onSend} style={({ pressed }) => [s.sendTarget, pressed && { opacity: 0.65 }]}>
-          <View style={[s.send, { backgroundColor: disabled && !sending ? t.disabled : t.action }]}>
-            {sending ? <ActivityIndicator color={t.actionInk} /> :
-              <Icon name={retry ? 'retry' : 'send'} size={18} strong color={t.actionInk} />}
-          </View>
-        </Pressable>
-      </View>
+    <View style={[s.box, !hasGlass && shared.shadow, { borderColor: focused ? t.secondary : hasGlass ? 'transparent' : t.line }]}>
+      <Glass radius={25} style={s.content} color={t.surface} material="composer">
+        <TextInput ref={input} multiline editable={!sending} testID="conversation-message"
+          accessibilityLabel={empty ? copy.firstMessage : copy.message} placeholder={empty ? copy.firstMessage : copy.message} placeholderTextColor={t.secondary}
+          selectionColor={t.ink} value={value} onChangeText={onEdit} onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)} onSelectionChange={e => { selection.current = e.nativeEvent.selection; }}
+          style={[s.input, { color: t.ink, maxHeight: height < 500 ? 68 : 144 }]} />
+        <View style={s.tools}>
+          <IconButton name="add" label={copy.insert} onPress={() => {
+            if (!focused) selection.current = { start: value.length, end: value.length };
+            Keyboard.dismiss();
+            setMenu(true);
+          }} disabled={sending} size={16} testID="composer-add" />
+          {(!model || !compact) && <IconButton name="code" label={copy.insertCode} color={t.secondary}
+            size={16} onPress={() => code()} disabled={sending} testID="composer-code" />}
+          {model && <Pressable testID="composer-model" accessibilityRole="button" hitSlop={{ top: 5, bottom: 5 }}
+            accessibilityLabel={copy.modelQuota + ', ' + model.name} onPress={model.open}
+            style={({ pressed }) => [s.model, { backgroundColor: pressed ? t.tint : t.paper }]}>
+            <Agent driver={model.driver} />
+            <Text numberOfLines={1} style={[shared.small, s.modelName, { color: t.ink }]}>{model.name}</Text>
+            <Icon name="down" size={10} strong color={t.secondary} />
+          </Pressable>}
+          <View style={{ flexGrow: 1, minWidth: 2 }} />
+          {jumpToLatest && !unread && <IconButton name="latest" label={copy.latest} onPress={jumpToLatest}
+            testID="conversation-latest" size={17} strong />}
+          {focused && (!jumpToLatest || unread || !compact) && <IconButton name="hideKeyboard" label={copy.hideKeyboard} size={16}
+            color={t.secondary} onPress={Keyboard.dismiss} />}
+          {!model && <IconButton name="refresh" label={copy.refresh} color={t.secondary} onPress={refresh}
+            busy={refreshing} disabled={sending} size={17} testID="conversation-refresh" />}
+          <Pressable accessibilityRole="button" accessibilityLabel={sending ? copy.sending : retry ? copy.retry : copy.send}
+            testID="conversation-send" disabled={disabled} accessibilityState={{ disabled, busy: sending }}
+            onPress={onSend} style={({ pressed }) => [s.sendTarget, pressed && { opacity: 0.65 }]}>
+            <View style={[s.send, { backgroundColor: disabled && !sending ? t.disabled : t.action }]}>
+              {sending ? <ActivityIndicator color={t.actionInk} /> :
+                <Icon name={retry ? 'retry' : 'send'} size={16} strong color={t.actionInk} />}
+            </View>
+          </Pressable>
+        </View>
+      </Glass>
     </View>
     {menu && <Menu title={copy.insert} close={() => setMenu(false)}>
       <MenuItem icon="paste" label={copy.paste} onPress={() => void paste()} />
@@ -120,9 +123,10 @@ const s = StyleSheet.create({
   modelName: { flexShrink: 1, fontWeight: '500' },
   wrap: { paddingHorizontal: 12, paddingTop: 7, paddingBottom: 7 },
   error: { paddingHorizontal: 8, paddingBottom: 8 },
-  box: { borderWidth: 1, borderRadius: 26, paddingHorizontal: 4, paddingVertical: 3 },
+  box: { borderWidth: 1, borderRadius: 26 },
+  content: { paddingHorizontal: 4, paddingVertical: 3 },
   input: { fontSize: 17, lineHeight: 24, flexShrink: 1, paddingVertical: 11, paddingHorizontal: 8, marginHorizontal: 4, minHeight: 48 },
   tools: { flexDirection: 'row', alignItems: 'center', marginHorizontal: 3, paddingBottom: 1 },
   sendTarget: { width: target, height: target, alignItems: 'center', justifyContent: 'center' },
-  send: { width: 35, height: 35, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
+  send: { width: 31, height: 31, borderRadius: 16, alignItems: 'center', justifyContent: 'center' },
 });

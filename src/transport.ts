@@ -85,6 +85,8 @@ export type Library = { threads: VeilThread[]; projects: Project[] };
 export type ModelRoute = { instanceId: string; model: string };
 
 interface LibraryTransport extends Partial<LiveTransport> {
+  subscribeAccess?(host: string): Promise<string>;
+  waitForAccessChange?(subscription: string): Promise<void>;
   library?(host: string): Promise<Library>;
   providers?(host: string): Promise<string>;
   usage?(host: string, instance: string): Promise<string>;

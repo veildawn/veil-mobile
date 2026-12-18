@@ -6,11 +6,11 @@ Expo SDK 58（Expo 58.1.4、React Native 0.88.2、React 19.3.0）手机端。iOS
 
 首次打开或添加 Mac 时，在 Mac「设置 → 宿主功能 → 手机访问」显示配对二维码。在手机上点「扫描配对二维码」或「使用配对码」。手机自动读取其中的直连地址和可用的中继信息，在 Mac 上核对指纹并批准后保存连接。
 
-[全屏扫码](design/screens/scanner-photo.png) · [扫码录屏](design/screens/scanner.mp4) · [相册配对](design/screens/pairing-photo.png)（iOS 模拟器，使用模拟取景画面、测试二维码和模拟 Mac 确认流程）
+[全屏扫码](design/screens/scanner-photo.png) · [扫码录屏](design/screens/scanner.mp4) · [配对流程](design/screens/pairing-flow.png) · [配对动效](design/screens/pairing-motion.mp4)（iOS 模拟器，使用模拟取景画面、测试二维码和模拟 Mac 确认流程）
 
 - 默认无需选择线路。「高级连接设置」可留空，也可以指定直连 IP 和 UDP 端口，例如 `192.0.2.1:1234` 或 `[2001:db8::1]:1234`。
 - 全屏扫码时，将 Mac 上的二维码放进中央取景框。点底部「使用配对码」可直接切换到手动输入。
-- 在扫码页右上角或手动输入页点「从相册选择」即可读取二维码截图。无需相机权限，图片在手机上识别。若图中有多个不同的配对码，请裁剪到只保留一个后重试。
+- 点「扫描配对二维码」，再点扫码页右上角的「从相册选择」，即可读取二维码截图。无需相机权限，图片在手机上识别。若图中有多个不同的配对码，请裁剪到只保留一个后重试。
 - 如果填写 HTTPS 地址，手机会核对配对码中的中继地址。两者不一致时会停止配对。自建中继的一次性登记码只在 Mac 上使用。
 - 在设备列表轻点 Mac 旁的「… → 连接设置」可查看地址。修改时需用这台 Mac 的新配对码重新配对。
 
@@ -18,13 +18,13 @@ Expo SDK 58（Expo 58.1.4、React Native 0.88.2、React 19.3.0）手机端。iOS
 
 ## 使用会话
 
-[新版会话页](design/screens/timeline/refined.png) · [项目新建、模型与额度](design/screens/timeline/controls.png) · [11 种消息样式](design/screens/timeline/overview.png) · [深色模式](design/screens/timeline/refined-live-dark.png)（iOS 模拟器，使用合成数据）
+[新版会话页](design/screens/timeline/refined.png) · [新建会话](design/screens/new-conversation.png) · [空会话](design/screens/empty-conversation.png) · [模型与额度](design/screens/timeline/refined-model.png) · [11 种消息样式](design/screens/timeline/overview.png) · [深色模式](design/screens/timeline/refined-live-dark.png)（iOS 模拟器，使用合成数据）
 
 - 只有一台已配对的 Mac 时，启动后直接进入会话列表。多台时先选设备，随后可轻点列表顶部的设备名切换。返回设备页可添加或忘记 Mac。
-- 有待处理项时，先显示「需要你」。「最近会话」排在「项目」前，置顶优先，其余按最近更新排序。有项目时默认预览前 5 条，可点「显示全部最近会话」。展开项目后，相关会话移到项目下。没有项目的会话留在「最近会话」。
-- 可搜索项目名或会话标题，筛选「需要你」或「运行中」。展开「已完成与归档」可查看历史会话，需在 Mac 重新打开后才能发送。列表在前台自动更新，也可下拉刷新。进入会话后自动订阅实时消息，滚到顶部可加载更早的消息。网络恢复或返回前台时重新同步。
+- 需要在 Mac 上处理的会话列在「待处理」中。「最近会话」排在「项目」前，置顶优先，其余按最近更新排序。有项目时默认预览前 5 条，点「查看全部」可展开其余会话。展开项目后，相关会话移到项目下。没有项目的会话留在「最近会话」。
+- 可搜索项目名或会话标题，筛选「待处理」或「运行中」。展开「已完成与归档」可查看历史会话，需在 Mac 重新打开后才能发送。列表在前台自动更新，也可下拉刷新。进入会话后自动订阅实时消息，滚到顶部可加载更早的消息。网络恢复或返回前台时重新同步。
 - 轻点输入栏中的模型或会话标题，查看当前模型、额度窗口、重置时间和点数。具体内容以智能体实际提供的数据为准。直接会话可为下一条消息选择同一智能体的其他可用模型。
-- 点项目右侧的撰写图标，选择模型后在主目录新建受监督的会话。配对时需在 Mac 勾选「允许发送消息和新建会话」。原有的文本授权需重新配对才能新建。
+- 展开项目，点第一行的「新建会话」，选择模型后点「创建」。会话在项目主目录中以受监督模式运行，无需填写标题。在 Mac「设置 → 宿主功能 → 手机访问」中为这台手机选择「可发送和新建会话」。也可以随时改回「只读」或「可发送」。手机自动重连后应用新权限，无需重新扫码。两端需更新到协议匹配的版本。
 - [iOS 消息样式录屏](design/screens/timeline/timeline.mp4)使用合成会话。命令参数、终端输出、文件完整路径、工具原始数据和账户身份保留在 Mac。附件仅显示摘要。
 - 上滑阅读时暂停自动跟随。出现新内容后，轻点输入栏上方的「有新消息」回到底部。轻点计划或执行过程可收起和展开详情。
 - 轻点或长按自己发送的消息可复制文字或追加到当前草稿。回复下方可以复制、引用或分享。「更多」可复制已加载的消息。代码块支持折叠、横向滚动和单独复制。只有消息中标为 `diff` 或 `patch` 的代码块才显示增删统计。
@@ -42,6 +42,8 @@ npm run typecheck
 npm test
 npm run export:mobile
 ```
+
+iOS 26 及以上使用 `@expo/ui` 原生按钮，导航控件、菜单和会话输入框使用 `expo-glass-effect`。低版本 iOS 保留纯色背景。Android 使用 [react-native-liquid-glassmorphism](https://github.com/himanshu-lal4/react-native-liquid-glassmorphism)，Android 13 及以上支持折射，Android 12 使用模糊，更早版本使用半透明底色。运行 `npm run android` 构建包含原生组件的应用。Android 版 Expo Go 使用纯色控件。
 
 ### iOS 原生构建
 

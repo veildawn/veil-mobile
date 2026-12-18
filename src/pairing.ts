@@ -35,3 +35,15 @@ export function readPairingQR(results: readonly { data?: string }[]) {
   const [code] = codes;
   return code ? { code } as const : { error: 'missingCode' } as const;
 }
+
+export type PairingScene = 'scan' | 'code' | 'approval' | 'problem' | 'router' | 'inspect' | 'invitation';
+
+export function pairingScene({ busy, fingerprint, manual, advanced, notice }: {
+  busy: boolean; fingerprint: string | null | undefined; manual: boolean; advanced: boolean; notice?: 'error' | 'info';
+}): PairingScene {
+  // A fingerprint can arrive before submission. Only the pending request may display it.
+  if (busy) return fingerprint === null ? 'problem' : fingerprint ? 'approval' : 'inspect';
+  if (notice) return notice === 'error' ? 'problem' : 'invitation';
+  if (manual) return 'code';
+  return advanced ? 'router' : 'scan';
+}

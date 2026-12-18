@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Keyboard, StyleSheet, Text, TextInput, View } from 'react-native';
+import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 import { Button, IconButton, Menu, MenuItem, Notice, shared, useUI } from './chrome';
 import { Agent } from './LibraryIcons';
 import { useSession } from './session';
@@ -132,7 +132,6 @@ export function NewConversation({ host, project, close, open }: MenuProps & {
   const { t, copy } = useUI();
   const { transport } = useSession();
   const { providers, reload } = useProviders(host);
-  const [title, setTitle] = useState('');
   const [choice, select] = useState<string>();
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -141,35 +140,36 @@ export function NewConversation({ host, project, close, open }: MenuProps & {
   const options = providers?.filter(p => p.capabilities?.permissionModes?.includes('RUNTIME_MODE_SUPERVISED'))
     .flatMap(provider => (provider.models?.length ? provider.models : [{ id: '', displayName: copy.defaultModel }])
       .map(model => ({ provider, model, key: JSON.stringify([provider.id, model.id]) }))) ?? [];
+  const multipleProviders = options.some(option => option.provider.id !== options[0]?.provider.id);
   const selected = options.find(o => o.key === choice) ?? options.find(o => o.model.isDefault) ?? options[0];
   async function create() {
     if (locked.current || !selected || !transport?.createThread) return;
     locked.current = true;
-    Keyboard.dismiss();
     setFailed(false);
     setBusy(true);
-    const payload = JSON.stringify([selected.key, title.trim()]);
+    const payload = selected.key;
     if (request.current?.payload !== payload) request.current = { payload, key: newRequestId() };
     try {
-      const id = await transport.createThread(host.id, project.id, title.trim(), selected.provider.id,
+      // Leave the title unset so the Mac can name the thread after the first turn.
+      const id = await transport.createThread(host.id, project.id, '', selected.provider.id,
         selected.model.id, request.current.key);
-      open({ id, title: title.trim(), projectId: project.id, projectName: project.name, driver: selected.provider.driver });
+      open({ id, title: '', projectId: project.id, projectName: project.name, driver: selected.provider.driver });
     } catch { setFailed(true); }
     finally { locked.current = false; setBusy(false); }
   }
-  return <Menu title={copy.newThread} subtitle={project.name} close={() => { if (!locked.current) close(); }}>
-    <View style={[s.inset, s.form]}>
-      <TextInput value={title} onChangeText={setTitle} editable={!busy} placeholder={copy.createTitle}
-        accessibilityLabel={copy.createTitle} testID="new-thread-title" maxLength={64} returnKeyType="done"
-        placeholderTextColor={t.secondary} style={[s.field, { color: t.ink, backgroundColor: t.paper }]} />
-      <Text style={[shared.meta, { color: t.secondary }]}>{copy.supervised}</Text>
+  return <Menu title={copy.newThread} subtitle={project.name} close={() => { if (!locked.current) close(); }}
+    footer={<View style={[s.inset, s.form]}>
       {failed && <Notice message={copy.createFailed} />}
       <Button label={copy.create} testID="create-thread" disabled={!selected} busy={busy} onPress={() => void create()} />
+    </View>}>
+    <View style={[s.inset, s.form]}>
+      <Text style={[shared.meta, { color: t.secondary }]}>{copy.supervised}</Text>
       <Text style={[s.heading, { color: t.ink }]}>{copy.model}</Text>
     </View>
     {!providers ? <ActivityIndicator /> : !options.length ? <Notice message={copy.noModels} retry={reload} /> :
       options.map(({ provider, model, key }) => <MenuItem key={key} selected={key === selected?.key}
-        label={model.displayName || model.id} detail={providers.filter(p => p.driver === provider.driver).length > 1 ?
+        label={model.displayName || model.id} detail={!multipleProviders ? undefined :
+          providers.filter(p => p.driver === provider.driver).length > 1 ?
           provider.driver + ' · ' + provider.id.slice(-6) : provider.driver} leading={<Agent driver={provider.driver} />}
         onPress={() => { if (!busy) select(key); }} />)}
   </Menu>;
@@ -181,6 +181,5 @@ const s = StyleSheet.create({
   window: { gap: 6, marginBottom: 15 },
   rail: { height: 5, borderRadius: 4 },
   modelHeader: { paddingTop: 18, borderTopWidth: StyleSheet.hairlineWidth, gap: 6 },
-  field: { paddingHorizontal: 16, minHeight: 48, fontSize: 16, borderRadius: 14 },
   form: { gap: 14 },
 });

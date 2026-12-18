@@ -5,6 +5,7 @@ import {
   Text, View, type ViewStyle,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
+import { Glass, GlassButton, hasGlass } from './Glass';
 import { strings } from './copy';
 import { theme } from './theme';
 
@@ -98,13 +99,14 @@ export function IconButton({ name, label, onPress, raised, disabled, busy, size,
   busy?: boolean; size?: number; color?: string; testID?: string; strong?: boolean;
 }) {
   const { t } = useUI();
+  const content = busy ? <ActivityIndicator color={t.secondary} /> :
+    <Icon name={name} size={size} color={color} strong={strong} />;
   return <Pressable accessibilityRole="button" accessibilityLabel={label} testID={testID}
     onPress={onPress} disabled={disabled || busy} accessibilityState={{ disabled: !!disabled, busy: !!busy }}
     style={({ pressed }) => [s.target, { opacity: pressed ? 0.5 : disabled && !busy ? 0.38 : 1 }]}>
-    <View style={[shared.center, raised && [s.raised, shared.shadow, { backgroundColor: t.surface }]]}>
-      {busy ? <ActivityIndicator color={t.secondary} /> :
-        <Icon name={name} size={size} color={color} strong={strong} />}
-    </View>
+    {raised ? <Glass radius={17} color={t.surface} style={[shared.center, s.raised, !hasGlass && shared.shadow]}>
+      {content}
+    </Glass> : content}
   </Pressable>;
 }
 
@@ -125,7 +127,7 @@ export function NavBar({ title, subtitle, back, right, onTitlePress, titleAction
   </>;
   return <View style={s.nav}>
     <View style={s.target}>{back && <IconButton name="back" label={copy.back} onPress={back}
-      raised strong size={19} testID="nav-back" />}</View>
+      raised strong size={16} testID="nav-back" />}</View>
     {onTitlePress ? <Pressable style={({ pressed }) => [s.navText, pressed && s.pressed]}
       onPress={onTitlePress} accessibilityLabel={[title, subtitle, signal === 'live' && copy.live, titleAction ?? copy.switchMac].filter(Boolean).join(', ')} testID={titleAction ? 'thread-models' : 'switch-mac'}
       accessibilityRole="button">{content}</Pressable> : <View style={s.navText}>{content}</View>}
@@ -138,13 +140,16 @@ export function Button({ label, onPress, icon, secondary, busy, disabled, testID
   disabled?: boolean; testID?: string;
 }) {
   const { t } = useUI();
+  if (GlassButton) return <GlassButton t={t} label={label} onPress={onPress} symbol={icon && symbols[icon][0]}
+    secondary={secondary} inactive={disabled} busy={busy} testID={testID} />;
   const color = secondary ? t.ink : t.actionInk;
   return <Pressable onPress={onPress} testID={testID} disabled={disabled || busy}
     accessibilityRole="button" accessibilityLabel={label} accessibilityState={{ disabled: !!disabled, busy: !!busy }}
-    style={({ pressed }) => [s.button, { backgroundColor: secondary ? t.paper : t.action },
-      (pressed || disabled) && s.pressed]}>
-    {busy ? <ActivityIndicator color={color} /> : icon && <Icon name={icon} color={color} size={19} />}
-    <Text style={[s.buttonText, { color }]}>{label}</Text>
+    style={({ pressed }) => (pressed || disabled) ? s.pressed : undefined}>
+    <Glass radius={28} style={s.button} color={secondary ? t.paper : t.action} material={secondary ? 'control' : 'primary'}>
+      {busy ? <ActivityIndicator color={color} /> : icon && <Icon name={icon} color={color} size={16} />}
+      <Text style={[s.buttonText, { color }]}>{label}</Text>
+    </Glass>
   </Pressable>;
 }
 
@@ -153,7 +158,7 @@ export function EmptyState({ icon, title, body, children }: {
 }) {
   const { t } = useUI();
   return <View style={s.empty}>
-    <Icon name={icon} size={52} />
+    <Icon name={icon} size={32} />
     <Text accessibilityRole="header" style={[s.heading, { color: t.ink }]}>{title}</Text>
     {body && <Text style={[shared.body, s.centerText, { color: t.secondary }]}>{body}</Text>}
     {children && <View style={s.emptyAction}>{children}</View>}
@@ -179,15 +184,15 @@ export function LoadingRows() {
   </View>;
 }
 
-export function Menu({ title, subtitle, close, children }: {
-  title: string; subtitle?: string; close: () => void; children: ReactNode;
+export function Menu({ title, subtitle, close, children, footer }: {
+  title: string; subtitle?: string; close: () => void; children: ReactNode; footer?: ReactNode;
 }) {
   const { t, copy } = useUI();
   return <Modal transparent visible animationType="fade" statusBarTranslucent onRequestClose={close}>
     <SafeAreaProvider>
       <SafeAreaView style={s.overlay} accessibilityViewIsModal onAccessibilityEscape={close}>
         <Pressable style={StyleSheet.absoluteFill} onPress={close} accessible={false} />
-        <View style={[s.menu, { backgroundColor: t.surface }]}>
+        <Glass radius={26} style={s.menu} color={t.surface} material="menu">
           <View style={[shared.bar, s.menuTitle, { borderColor: t.line }]}>
             <View style={shared.flex}>
               <Text accessibilityRole="header" style={[shared.label, { color: t.ink }]} numberOfLines={3}>{title}</Text>
@@ -196,7 +201,8 @@ export function Menu({ title, subtitle, close, children }: {
             <IconButton name="close" label={copy.close} size={16} onPress={close} />
           </View>
           <ScrollView automaticallyAdjustKeyboardInsets bounces={false} keyboardShouldPersistTaps="handled">{children}</ScrollView>
-        </View>
+          {footer}
+        </Glass>
       </SafeAreaView>
     </SafeAreaProvider>
   </Modal>;
@@ -222,26 +228,26 @@ export function MenuItem({ icon, leading, label, detail, onPress, selected, dest
 
 const s = StyleSheet.create({
   target: { width: target, height: target, alignItems: 'center', justifyContent: 'center' },
-  raised: { width: 38, height: 38, borderRadius: 19 },
+  raised: { width: 34, height: 34 },
   nav: { paddingHorizontal: 12, minHeight: 62, gap: 6, flexDirection: 'row', alignItems: 'center', paddingVertical: 6 },
   navText: { flex: 1, minHeight: target, justifyContent: 'center', alignItems: 'center', gap: 2 },
   subtitle: { flexDirection: 'row', alignItems: 'center', gap: 5, maxWidth: '100%' },
   centerText: { textAlign: 'center' },
   pressed: { opacity: 0.55 },
-  button: { borderRadius: 28, paddingVertical: 13, paddingHorizontal: 22, minHeight: 52, gap: 9,
+  button: { paddingVertical: 13, paddingHorizontal: 22, minHeight: 52, gap: 9,
     flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
   buttonText: { flexShrink: 1, fontWeight: '600', fontSize: 16, textAlign: 'center' },
   empty: { paddingTop: 56, paddingBottom: 30, gap: 10, width: '100%', alignSelf: 'center',
     maxWidth: 364, paddingHorizontal: 14, alignItems: 'center' },
-  heading: { textAlign: 'center', marginTop: 10, fontSize: 23, letterSpacing: -0.5, fontWeight: '600' },
-  emptyAction: { marginTop: 16 },
+  heading: { textAlign: 'center', marginTop: 10, fontSize: 20, letterSpacing: -0.4, fontWeight: '600' },
+  emptyAction: { marginTop: 16, alignSelf: 'stretch' },
   notice: { flexDirection: 'row', gap: 10, alignItems: 'center', paddingHorizontal: 12, paddingVertical: 4,
     minHeight: 52, marginVertical: 8, borderRadius: 14 },
   retry: { justifyContent: 'center', alignItems: 'center', minWidth: target, minHeight: target, maxWidth: '40%' },
   loading: { paddingTop: 24, gap: 34 },
   skeleton: { height: 16, borderRadius: 6 },
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.3)', justifyContent: 'flex-end', padding: 10 },
-  menu: { maxHeight: '88%', maxWidth: 510, width: '100%', alignSelf: 'center', borderRadius: 26, padding: 10 },
+  menu: { maxHeight: '88%', maxWidth: 510, width: '100%', alignSelf: 'center', padding: 10 },
   menuTitle: { paddingLeft: 12, paddingBottom: 7, marginBottom: 5, borderBottomWidth: StyleSheet.hairlineWidth },
   item: { flexDirection: 'row', alignItems: 'center', minHeight: 54, paddingHorizontal: 12,
     paddingVertical: 10, borderRadius: 14, gap: 16 },

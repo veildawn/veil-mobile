@@ -16,7 +16,7 @@ for (const mode of ['light', 'dark'] as const) {
     const pairs = [
       [t.ink, t.canvas], [t.ink, t.paper], [t.secondary, t.canvas],
       [t.secondary, t.paper], [t.accent, t.canvas], [t.accent, t.tint],
-      [t.actionInk, t.action], [t.danger, t.canvas], [t.danger, t.paper],
+      [t.ink, t.attention], [t.secondary, t.attention], [t.warning, t.attention], [t.actionInk, t.action], [t.danger, t.canvas], [t.danger, t.paper],
     ] as const;
     for (const [ink, paper] of pairs) {
       const a = luminance(ink), b = luminance(paper);

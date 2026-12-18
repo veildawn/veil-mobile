@@ -8,6 +8,7 @@ import {
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Icon, shared, target, useUI } from './chrome';
+import { PairingArtwork } from './PairingArtwork';
 
 const shade = 'rgba(5, 9, 15, 0.60)';
 const corners = ['0deg', '90deg', '180deg', '270deg'] as const;
@@ -42,8 +43,9 @@ function Guide({ size }: { size: number }) {
   </View>;
 }
 
-export function PairingScanner({ opening, notice, close, photo, manual, scanned, unavailable }: {
+export function PairingScanner({ opening, cameraAvailable, notice, close, photo, manual, scanned, unavailable }: {
   opening: boolean;
+  cameraAvailable: boolean;
   notice?: string;
   close: () => void;
   photo: () => void;
@@ -61,7 +63,7 @@ export function PairingScanner({ opening, notice, close, photo, manual, scanned,
     const listener = AppState.addEventListener('change', state => setActive(state === 'active'));
     return () => listener.remove();
   }, []);
-  const live = focused && active && !opening;
+  const live = cameraAvailable && focused && active && !opening;
   const height = bounds.height - insets.top - insets.bottom;
   const width = bounds.width - insets.left - insets.right;
   const compact = height < 450;
@@ -78,7 +80,7 @@ export function PairingScanner({ opening, notice, close, photo, manual, scanned,
       <View style={s.header}>
         <Pressable accessibilityRole="button" accessibilityLabel={copy.back} testID="pairing-close"
           onPress={close} style={({ pressed }) => [s.control, s.back, pressed && s.pressed]}>
-          <Icon name="back" strong size={20} color="#fff" />
+          <Icon name="back" strong size={17} color="#fff" />
         </Pressable>
         {compact && <Text accessibilityLiveRegion="polite" numberOfLines={3} adjustsFontSizeToFit
           testID={notice ? 'pairing-notice' : undefined} style={[s.compactTitle, !!notice && s.notice]}>
@@ -87,7 +89,7 @@ export function PairingScanner({ opening, notice, close, photo, manual, scanned,
         <Pressable accessibilityRole="button" accessibilityLabel={copy.photo} testID="pairing-photo"
           disabled={opening} accessibilityState={{ disabled: opening, busy: opening }} onPress={photo}
           style={({ pressed }) => [s.control, s.photo, pressed && s.pressed]}>
-          {opening ? <ActivityIndicator size="small" color="#141519" /> : <Icon name="photo" size={19} color="#141519" />}
+          {opening ? <ActivityIndicator size="small" color="#141519" /> : <Icon name="photo" size={16} color="#141519" />}
           <Text style={s.photoLabel}>{copy.photo}</Text>
         </Pressable>
       </View>
@@ -101,14 +103,17 @@ export function PairingScanner({ opening, notice, close, photo, manual, scanned,
     </View>
     <View style={s.band} pointerEvents="none">
       <View style={s.shade} />
-      {live ? <Guide size={size} /> : <View style={{ width: size, height: size }} />}
+      {live ? <Guide size={size} /> :
+        <View style={[s.fallback, { width: size, height: size }]}>
+          {!cameraAvailable && <PairingArtwork scene="problem" size={Math.min(size * .56, 94)} />}
+        </View>}
       <View style={s.shade} />
     </View>
     <View style={[s.shade, s.below, { paddingBottom: insets.bottom + (compact ? 8 : 24),
       paddingHorizontal: Math.max(insets.left, insets.right) + 20 }]}>
       <Pressable accessibilityRole="button" accessibilityLabel={copy.manual} testID="pairing-manual"
         disabled={opening} onPress={manual} style={({ pressed }) => [s.control, s.manual, pressed && s.pressed]}>
-        <Icon name="keyboard" size={21} color="#fff" />
+        <Icon name="keyboard" size={17} color="#fff" />
         <Text style={s.manualLabel}>{copy.manual}</Text>
       </Pressable>
     </View>
@@ -130,6 +135,7 @@ const s = StyleSheet.create({
   title: { color: '#fff', fontSize: 27, fontWeight: '700', letterSpacing: -0.5, textAlign: 'center' },
   compactTitle: { color: '#fff', flexShrink: 1, fontSize: 17, fontWeight: '600', textAlign: 'center' },
   hint: { color: '#fff', fontSize: 16, lineHeight: 23, textAlign: 'center', maxWidth: 380 },
+  fallback: { alignItems: 'center', justifyContent: 'center', backgroundColor: shade },
   band: { flexDirection: 'row' },
   clip: { width: 22, height: 22, overflow: 'hidden' },
   roundMask: { top: -22, left: -22, width: 88, height: 88, borderRadius: 44, borderWidth: 22, borderColor: shade },
