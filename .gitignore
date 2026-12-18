@@ -1,0 +1,22 @@
+node_modules/
+.expo/
+dist/
+/ios/
+/android/
+.DS_Store
+*.xcuserstate
+*.tsbuildinfo
+/modules/veil-host-transport/ios/Generated/
+/modules/veil-host-transport/ios/Vendor/
+
+# Local UI review state and signing material
+/.impeccable/
+.env
+.env.*
+*.p8
+*.p12
+*.mobileprovision
+*.key
+*.pem
+credentials.json
+*.ipa

@@ -1,0 +1,7 @@
+{
+  "platforms": ["apple"],
+  "apple": {
+    "modules": ["VeilHostTransport.VeilHostTransportModule"],
+    "podspecPath": ["ios/VeilHostTransport.podspec", "ios/VeilIrohBinding.podspec"]
+  }
+}

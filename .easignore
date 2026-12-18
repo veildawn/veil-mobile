@@ -1,0 +1,28 @@
+# EAS uses this file instead of .gitignore. Include the locally prepared
+# modules/veil-host-transport/ios/{Generated,Vendor} for CocoaPods.
+node_modules
+.expo
+dist
+/ios
+/android
+.DS_Store
+*.xcuserstate
+*.tsbuildinfo
+
+# Local-only files and signing credentials
+.env
+.env.*
+*.p8
+*.p12
+*.mobileprovision
+*.key
+*.pem
+credentials.json
+*.ipa
+
+# Exclude design files and test fixtures from the upload.
+/.impeccable
+/design
+/tests
+/scripts
+/*.md

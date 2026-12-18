@@ -1,0 +1,68 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { appendToDraft, diffLines, insertCode, markdown, quoteReply, safeLink, tooLong } from '../src/message.ts';
+import { initialHost, refreshMessages } from '../src/state.ts';
+import type { ConversationPage, VeilMessage } from '../src/transport.ts';
+
+test('only the first successful device load may open a single Mac automatically', () => {
+  const mac = { id: 'a', name: 'Mac', canSend: false };
+  assert.equal(initialHost([], true), undefined);
+  assert.equal(initialHost([mac], true), mac);
+  assert.equal(initialHost([mac], false), undefined);
+  assert.equal(initialHost([mac, { ...mac, id: 'b' }], true), undefined);
+});
+
+test('refresh keeps a contiguous older page and updates edited replies without duplicates', () => {
+  const row = (id: string, text = id): VeilMessage => ({ id, text, role: 'assistant' });
+  const old: ConversationPage = { messages: [row('a'), row('b'), row('c')], olderCursor: '1' };
+  const page: ConversationPage = { messages: [row('b', 'new b'), row('d')], olderCursor: '2' };
+  assert.deepEqual(refreshMessages(old, page, true), { messages: [row('a'), ...page.messages], olderCursor: '1' });
+  assert.equal(refreshMessages(old, page, false), page);
+  const distant = { messages: [row('z')], olderCursor: '9' };
+  assert.equal(refreshMessages(old, distant, true), distant);
+  assert.deepEqual(refreshMessages(old, { messages: [] }, true), { messages: [] });
+});
+
+test('quoting preserves an existing draft and sets a fresh line for the answer', () => {
+  assert.equal(quoteReply('draft', 'a\r\n\nb'), 'draft\n\n> a\n> \n> b\n\n');
+  assert.equal(quoteReply('', '你好'), '> 你好\n\n');
+});
+
+test('insert a code fence at the caret or wrap a selection, preserving embedded fences', () => {
+  const empty = insertCode('', 0, 0);
+  assert.equal(empty.text, '```\n\n```\n');
+  assert.equal(empty.caret, 4);
+  const result = insertCode('a```b', 1, 4);
+  assert.equal(result.text, 'a\n````\n```\n````\nb');
+  assert.equal(result.text.slice(result.caret), 'b');
+});
+
+test('render Markdown as tokens and restrict interactive links to web URLs', () => {
+  const blocks = markdown('**已完成**\n\n```ts\nconst ok = true;\n```');
+  assert.equal(blocks[0]?.type, 'paragraph');
+  assert.equal(blocks.at(-1)?.type, 'code');
+  assert.equal(safeLink('https://example.com/docs'), true);
+  for (const value of ['file:///private', 'veil-mobile://', 'javascript:alert(1)', 'http://user@host', '/path']) {
+    assert.equal(safeLink(value), false);
+  }
+  assert.equal(markdown('a'.repeat(100_001))[0]?.type, 'text');
+});
+
+test('diff counts come from changed lines and omit file headers', () => {
+  const diff = diffLines('--- a/App.tsx\n+++ b/App.tsx\n@@ -1 +1,2 @@\n- before\n+ after\n+ second');
+  assert.equal(diff.added, 2);
+  assert.equal(diff.removed, 1);
+  assert.equal(diff.lines[0]?.kind, 'ink');
+});
+
+test('send limit is the native 16384 UTF-8 bytes including CJK and supplementary characters', () => {
+  for (const text of ['a'.repeat(16384), '字'.repeat(5461) + 'a', '🌱'.repeat(4096)]) {
+    assert.equal(tooLong(text), false);
+    assert.equal(tooLong(text + 'a'), true);
+  }
+});
+
+test('reuse only appends the original message, preserving the existing draft and indentation', () => {
+  assert.equal(appendToDraft('', '    code'), '    code');
+  assert.equal(appendToDraft('草稿', 'a\nb'), '草稿\n\na\nb');
+});

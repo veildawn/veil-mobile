@@ -1,0 +1,7 @@
+# New conversation
+
+Image Gen used the existing Veil app icon as a palette reference. The transparent original is in conversation.png. The app loads the 600 px asset from assets/illustrations.
+
+## Prompt
+
+Create a single beautiful production-ready transparent PNG empty-state illustration for Veil, a mobile app for chatting with coding agents. The reference image is ONLY color and material direction: translucent layered spectral ribbons with a warm amber-coral-pink side and a cool mint-cyan-ultramarine side crossing to violet. Do not reproduce the logo. Make an original, very clear three-quarter view of a single elegantly folded origami paper airplane flying gently upward to the right, made from that translucent colored satin paper. Its pointed nose and two swept wings form a striking silhouette with crisp facets, icy rim light, rich luminous color overlaps. Under the plane, a delicate gently curling dashed flight path of muted periwinkle blue loops once and leads up to its tail, with just two small four-point glints, one amber, one cyan. The airplane is the only hero, occupying most of the canvas. Keep the silhouette extremely simple and refined, with handcrafted tactile folds, readable when scaled down to 150pt. A quiet, delightful native iOS editorial spot illustration. Centered compact 3:2 landscape composition with safe transparent margin all around. Actual transparent background, clean alpha for white and very dark UI. Absolutely no text, letters, logo, border, app icon tile, surface, diffuse shadow, glow, scenery, mockup, or other objects.

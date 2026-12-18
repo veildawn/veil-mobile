@@ -1,0 +1,78 @@
+# Veil Mobile
+
+Expo SDK 58（Expo 58.1.4、React Native 0.88.2、React 19.3.0）手机端。iOS 开发版和内测版都包含与配对版 Veil Mac 连接的原生模块。Expo Go 和 Android 当前只提供界面预览，不会产生假配对或假消息。
+
+## 连接 Mac
+
+首次打开或添加 Mac 时，在 Mac「设置 → 宿主功能 → 手机访问」显示配对二维码。在手机上点「扫描配对二维码」或「使用配对码」。手机自动读取其中的直连地址和可用的中继信息，在 Mac 上核对指纹并批准后保存连接。
+
+[全屏扫码](design/screens/scanner-photo.png) · [扫码录屏](design/screens/scanner.mp4) · [相册配对](design/screens/pairing-photo.png)（iOS 模拟器，使用模拟取景画面、测试二维码和模拟 Mac 确认流程）
+
+- 默认无需选择线路。「高级连接设置」可留空，也可以指定直连 IP 和 UDP 端口，例如 `192.0.2.1:1234` 或 `[2001:db8::1]:1234`。
+- 全屏扫码时，将 Mac 上的二维码放进中央取景框。点底部「使用配对码」可直接切换到手动输入。
+- 在扫码页右上角或手动输入页点「从相册选择」即可读取二维码截图。无需相机权限，图片在手机上识别。若图中有多个不同的配对码，请裁剪到只保留一个后重试。
+- 如果填写 HTTPS 地址，手机会核对配对码中的中继地址。两者不一致时会停止配对。自建中继的一次性登记码只在 Mac 上使用。
+- 在设备列表轻点 Mac 旁的「… → 连接设置」可查看地址。修改时需用这台 Mac 的新配对码重新配对。
+
+设备图标按机型显示。绿色链环代表直连，蓝色地球代表中继，紫色双箭头代表两条线路都可用。成功连接后，角标显示本次运行期间最近一次观测到的线路。
+
+## 使用会话
+
+[新版会话页](design/screens/timeline/refined.png) · [项目新建、模型与额度](design/screens/timeline/controls.png) · [11 种消息样式](design/screens/timeline/overview.png) · [深色模式](design/screens/timeline/refined-live-dark.png)（iOS 模拟器，使用合成数据）
+
+- 只有一台已配对的 Mac 时，启动后直接进入会话列表。多台时先选设备，随后可轻点列表顶部的设备名切换。返回设备页可添加或忘记 Mac。
+- 有待处理项时，先显示「需要你」。「最近会话」排在「项目」前，置顶优先，其余按最近更新排序。有项目时默认预览前 5 条，可点「显示全部最近会话」。展开项目后，相关会话移到项目下。没有项目的会话留在「最近会话」。
+- 可搜索项目名或会话标题，筛选「需要你」或「运行中」。展开「已完成与归档」可查看历史会话，需在 Mac 重新打开后才能发送。列表在前台自动更新，也可下拉刷新。进入会话后自动订阅实时消息，滚到顶部可加载更早的消息。网络恢复或返回前台时重新同步。
+- 轻点输入栏中的模型或会话标题，查看当前模型、额度窗口、重置时间和点数。具体内容以智能体实际提供的数据为准。直接会话可为下一条消息选择同一智能体的其他可用模型。
+- 点项目右侧的撰写图标，选择模型后在主目录新建受监督的会话。配对时需在 Mac 勾选「允许发送消息和新建会话」。原有的文本授权需重新配对才能新建。
+- [iOS 消息样式录屏](design/screens/timeline/timeline.mp4)使用合成会话。命令参数、终端输出、文件完整路径、工具原始数据和账户身份保留在 Mac。附件仅显示摘要。
+- 上滑阅读时暂停自动跟随。出现新内容后，轻点输入栏上方的「有新消息」回到底部。轻点计划或执行过程可收起和展开详情。
+- 轻点或长按自己发送的消息可复制文字或追加到当前草稿。回复下方可以复制、引用或分享。「更多」可复制已加载的消息。代码块支持折叠、横向滚动和单独复制。只有消息中标为 `diff` 或 `patch` 的代码块才显示增删统计。
+- 输入栏的「＋」可粘贴文本或引用上一条回复，代码按钮可插入代码块或包裹选区。小屏幕上可在「＋」里找到代码按钮。只读会话保留阅读、复制、分享和刷新。
+- 草稿按 Mac 和会话分别保存在内存中。返回列表可见草稿预览，发送失败后可重试。发送成功、清空内容、忘记对应 Mac 或应用进程退出后清除草稿。
+
+[配对](design/screens/pairing.png) · [展开项目](design/screens/expanded.png) · [浅色会话](design/screens/conversation.png) · [深色会话](design/screens/conversation-dark.png) · [设备选择](design/screens/devices.png) · [会话列表](design/screens/threads.png)（模拟器截图，使用测试数据）
+
+## 开发
+
+```sh
+npm ci
+npm run check:deps
+npm run typecheck
+npm test
+npm run export:mobile
+```
+
+### iOS 原生构建
+
+需要 Xcode、CocoaPods、iOS 17.5 或更高版本，以及包含 **手机配对协议 1** 的本地 Mac 源码。本项目从该源码复制对应 VP 定义，并验证 iroh Swift v1.2.0 的源文件与二进制包 SHA-256；不会复用旧手机应用代码。
+
+```sh
+VEIL_MACOS_DIR=/path/to/veil-macos-pairing-branch npm run native:prepare
+if [ -d ios ]; then (cd ios && pod install); fi
+npm run ios
+```
+
+相册选图使用系统照片选择器。已有的 iOS 开发包需要在安装依赖后重新构建，才能使用这个入口。
+
+实时订阅、额度、模型选择与项目会话新建需要同时更新 Mac 宿主和 iOS 原生模块。原生准备步骤同时从 Mac 文案目录导入适用的中英文错误和通知。请重新运行上述准备和构建步骤，之后仅更改 JavaScript 时可用 `npm run start:dev`。如果 Mac 端协议定义发生变化，请重新运行准备和构建步骤。
+
+Mac 端也需要配对专用实现和配套的 `veil-link` 侧车。不要用尚未集成此功能的已发布 Mac 0.1.6 替代。Mac 端工作分支的 `Docs/MobilePairing.zh-CN.md` 记录了协议；当前没有发布用的双架构侧车安装包。
+
+1. 在 Mac 的 Veil 设置中打开「手机访问」，显示配对二维码。默认只读；仅在你需要手机发送文本时打开该权限。
+2. 手机扫码或粘贴配对码。比对两个屏幕的设备指纹，匹配后在 Mac 上确认。
+3. 新配对可查看所有现有和新增会话。原有单会话授权需重新配对才能扩大范围。会话打开时会实时同步。在 Mac 移除手机可撤销访问。
+
+Expo SDK 58 的 iOS 开发包已在 arm64 iOS 26.5 模拟器上编译并运行。使用本地 Mac 测试宿主与合成会话，验证了配对授权、收发文本、跨客户端实时同步、新建项目会话、选择模型和草稿恢复。另有隔离测试覆盖设备 Keychain、消息去重、只读、拒绝未授权请求与撤权。未测试真实 iPhone 或公网中继。iOS 支持直连和使用登记机制的 HTTPS 中继。请先在 Mac 上配置中继，再配对手机。尚不支持 Android 原生连接。
+
+### 通过 Expo 在指定 iPhone 上内测
+
+`preview` 使用 Ad Hoc 签名，生成可独立安装的 Release 版（`com.veildawn.code.mobile`）。首次构建或协议更新后，先按上面的步骤运行 `native:prepare`。`.easignore` 会将本地准备好的 Swift 协议和 iroh 依赖一起发给 Expo，在云端重新生成 iOS 工程。
+
+在项目根目录运行以下命令。`npm run ios:preview` 使用 EAS CLI 28.5.0，支持未初始化 Git 的本地目录。旧版 EAS CLI 登录 Apple 时可能报 [iTunes service key is empty](https://github.com/expo/eas-cli/issues/4392)。
+
+1. 仅在添加新设备时运行 `EAS_NO_VCS=1 npx eas-cli@28.5.0 device:create`。在 **Developer Portal** 中只选要测试的设备，或选 **Website** 并用 iPhone 扫码登记。
+2. 运行 `npm run ios:preview`。首次签名时按终端提示登录 Apple 开发者账号，完成双重认证，确认设备列表。
+3. 在已登记的 iPhone 上打开构建完成后的安装链接，点 **Install**。以后添加设备时，登记后可用 `EAS_NO_VCS=1 npx eas-cli@28.5.0 build:resign --platform ios --target-profile preview` 重新签名已有的包。
+
+[English](README.md)

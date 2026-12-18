@@ -1,0 +1,104 @@
+import { refreshMessages } from './state.ts';
+import type { ConversationPage, VeilMessage, VPItem } from './transport.ts';
+
+type Summary = { selection?: { instanceId: string; model?: string }; workMode?: string; driver?: string; id: string; title?: string; lifecycle?: string; status?: string; pendingRequests?: number };
+type VPPage = { items?: VPItem[]; hasMoreBefore?: boolean; thread?: Summary };
+type Delta = VPPage & { appends?: { itemId: string; text?: string; replace?: boolean }[] };
+export type Update = { snapshot?: VPPage; delta?: Delta };
+export type Timeline = ConversationPage & { thread?: Summary };
+
+function role(item: VPItem): VeilMessage['role'] {
+  switch (item.kind) {
+    case 'ITEM_KIND_USER_MESSAGE': return 'user';
+    case 'ITEM_KIND_ASSISTANT_MESSAGE': return 'assistant';
+    case 'ITEM_KIND_COMMAND':
+    case 'ITEM_KIND_REASONING':
+    case 'ITEM_KIND_FILE_CHANGE':
+    case 'ITEM_KIND_TOOL_CALL':
+    case 'ITEM_KIND_WEB_SEARCH': return 'activity';
+    case 'ITEM_KIND_PLAN': return 'plan';
+    case 'ITEM_KIND_AGENT_SWITCH': return 'switch';
+    case 'ITEM_KIND_ERROR': return 'error';
+    default: return 'notice';
+  }
+}
+
+function compare(a: string, b: string) {
+  return a.length - b.length || (a === b ? 0 : a < b ? -1 : 1);
+}
+
+export function readPage(page: VPPage, id: string): ConversationPage {
+  let olderCursor: string | undefined;
+  const messages: VeilMessage[] = [];
+  for (const item of page.items ?? []) {
+    // Older hosts may only include the ordinal for a hidden row.
+    if (page.hasMoreBefore && item.ordinal && item.ordinal !== '0' &&
+        (!olderCursor || compare(item.ordinal, olderCursor) < 0)) olderCursor = item.ordinal;
+    if (item.id && item.threadId === id) messages.push({ id: item.id, text: item.text ?? '', role: role(item), item });
+  }
+  return { messages, olderCursor };
+}
+
+// Mirrors VeilClientRuntime's item upsert followed by ordered text operations.
+export function applyUpdate(current: Timeline, update: Update, id: string): Timeline {
+  if (update.snapshot) {
+    if (update.snapshot.thread?.id !== id) return current;
+    const page = readPage(update.snapshot, id);
+    const history = refreshMessages(current, page, !!page.olderCursor);
+    return { ...history, thread: update.snapshot.thread };
+  }
+  const delta = update.delta;
+  if (!delta || (delta.thread && delta.thread.id !== id)) return current;
+  const thread = delta.thread ?? current.thread;
+  if (!delta.items?.length && !delta.appends?.length) return { ...current, thread };
+  const byId = new Map(current.messages.map(m => [m.id, m]));
+  let reorder = false;
+  for (const item of delta.items ?? []) {
+    if (!item.id || item.threadId !== id) continue;
+    const prior = byId.get(item.id);
+    if (!prior || prior.item?.ordinal !== item.ordinal) reorder = true;
+    const text = prior?.text ?? item.text ?? '';
+    byId.set(item.id, { id: item.id, role: role(item), text,
+      item: prior ? { ...item, textTruncated: prior.item?.textTruncated } : item });
+  }
+  for (const op of delta.appends ?? []) {
+    const prior = byId.get(op.itemId);
+    if (!prior || (!op.replace && prior.item?.textTruncated)) continue;
+    const text = (op.replace ? '' : prior.text) + (op.text ?? '');
+    const item = op.replace && prior.item ? { ...prior.item, textTruncated: false } : prior.item;
+    byId.set(op.itemId, { ...prior, text, item });
+  }
+  const messages = Array.from(byId.values());
+  if (reorder) messages.sort((a, b) => compare(a.item?.ordinal ?? '0', b.item?.ordinal ?? '0'));
+  return { ...current, messages, thread };
+}
+
+export type TimelineRow = VeilMessage & { activity?: VeilMessage[] };
+
+export function timelineRows(messages: VeilMessage[]): TimelineRow[] {
+  const rows: TimelineRow[] = [];
+  // Match VeilUI.TimelineRow without changing the source items used by the next delta.
+  const lastByTurn = new Map<string, VeilMessage>();
+  for (const message of messages) {
+    if (message.item?.turnId) lastByTurn.set(message.item.turnId, message);
+  }
+  for (let message of messages) {
+    if (message.role === 'user' && message.item?.status === 'ITEM_STATUS_INTERRUPTED') continue;
+    const last = rows.at(-1);
+    const turn = message.item?.turnId;
+    if (message.role === 'activity') {
+      const item = message.item;
+      if (item?.kind === 'ITEM_KIND_REASONING') {
+        if (item.status === 'ITEM_STATUS_IN_PROGRESS' && turn && lastByTurn.get(turn) !== message) {
+          message = { ...message, item: { ...item, status: 'ITEM_STATUS_COMPLETED' } };
+        }
+        if (message.item?.status === 'ITEM_STATUS_COMPLETED' && !item.textTruncated && !message.text.trim()) continue;
+      }
+      if (last?.activity && last.item?.turnId === turn) last.activity.push(message);
+      else rows.push({ ...message, activity: [message] });
+    } else if (message.role === 'switch' && turn && last?.role === 'user' && last.item?.turnId === turn) {
+      rows.splice(rows.length - 1, 0, message);
+    } else rows.push(message);
+  }
+  return rows;
+}

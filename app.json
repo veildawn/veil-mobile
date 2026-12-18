@@ -1,0 +1,73 @@
+{
+  "expo": {
+    "name": "Veil",
+    "slug": "veil-mobile",
+    "icon": "./assets/Veil.png",
+    "version": "0.1.0",
+    "scheme": "veil-mobile",
+    "orientation": "default",
+    "userInterfaceStyle": "automatic",
+    "ios": {
+      "bundleIdentifier": "com.veildawn.code.mobile",
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSLocalNetworkUsageDescription": "Connect to the Mac you pair in Veil.",
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "android": {
+      "package": "com.veildawn.veil.mobile",
+      "blockedPermissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
+      "permissions": [
+        "android.permission.CAMERA"
+      ]
+    },
+    "plugins": [
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Allow Veil to scan the pairing QR code shown on your Mac.",
+          "recordAudioAndroid": false,
+          "barcodeScannerEnabled": true,
+          "microphonePermission": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Veil to read the pairing QR code in a photo you select.",
+          "cameraPermission": "Allow Veil to scan the pairing QR code shown on your Mac.",
+          "microphonePermission": false
+        }
+      ],
+      "expo-localization",
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "deploymentTarget": "17.5"
+          }
+        }
+      ],
+      [
+        "expo-dev-client",
+        {
+          "launchMode": "launcher"
+        }
+      ]
+    ],
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "5af0110a-1a80-4b43-8055-401819f4bd37"
+      }
+    }
+  }
+}
