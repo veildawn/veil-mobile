@@ -1,49 +1,33 @@
 import * as Clipboard from 'expo-clipboard';
 import type { MarkedToken, Token } from 'marked';
-import { memo, useEffect, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
+import { memo, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
-  AccessibilityInfo, ActivityIndicator, Alert, findNodeHandle, Linking, Pressable, ScrollView, Share, StyleSheet, Text, View,
+  AccessibilityInfo, Alert, findNodeHandle, Linking, Pressable, ScrollView, Share, StyleSheet, Text, View, useWindowDimensions,
 } from 'react-native';
 import { Icon, Menu, MenuItem, shared, target, useUI } from './chrome';
-import { MessageAction } from './MessageAction';
+import { DisclosureArrow, useDisclosure } from './Disclosure';
+import { ThinkingOrb } from './ThinkingOrb';
+import { CopyButton, MessageAction } from './MessageAction';
 import { diffLines, markdown, safeLink } from './message';
 import type { TimelineRow } from './timeline';
 import { Activity, EventRow, MessageExtras, Outcome } from './Activity';
 
-export function CopyButton({ text, standalone }: { text: string; standalone?: boolean }) {
-  const { copy } = useUI();
-  const [copied, setCopied] = useState(false);
-  useEffect(() => {
-    if (!copied) return;
-    const timer = setTimeout(() => setCopied(false), 1600);
-    return () => clearTimeout(timer);
-  }, [copied]);
-  return <MessageAction standalone={standalone} name={copied ? 'check' : 'copy'} label={copied ? copy.copied : copy.copy}
-    onPress={async () => {
-      try {
-        await Clipboard.setStringAsync(text);
-        setCopied(true);
-        AccessibilityInfo.announceForAccessibility(copy.copied);
-      } catch { Alert.alert(copy.copyFailed); }
-    }} />;
-}
-
-function CodeBlock({ language, text }: { language?: string; text: string }) {
+function CodeBlock({ language, text, reveal }: { language?: string; text: string; reveal: () => void }) {
   const { t, copy } = useUI();
   const name = language?.trim().split(/\s+/)[0] || copy.code;
-  const [open, setOpen] = useState(() => text.length < 1200 && text.split('\n', 13).length <= 12);
+  const { open, toggle } = useDisclosure();
   const diff = useMemo(() => /^(diff|patch)$/i.test(name) ? diffLines(text) : undefined, [name, text]);
   return <View style={[s.codeBlock, { borderColor: t.line }]}>
     <View style={s.codeBar}>
       <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
-        accessibilityHint={open ? copy.collapse : copy.expand} onPress={() => setOpen(value => !value)}
+        accessibilityHint={open ? copy.collapse : copy.expand} onPress={event => { if (!open) reveal(); toggle(event); }}
         style={({ pressed }) => [s.codeToggle, pressed && { opacity: 0.5 }]}>
         <Icon name="file" size={16} color={t.secondary} />
         <Text style={[shared.meta, s.codeHeading, { color: t.ink }]} numberOfLines={1}>{name}</Text>
         {diff && <Text style={[shared.meta, { color: t.addition }]}>+{diff.added}
           <Text style={{ color: t.danger }}>  −{diff.removed}</Text>
         </Text>}
-        <Icon name={open ? 'up' : 'down'} size={12} color={t.secondary} />
+        <DisclosureArrow open={open} color={t.secondary} />
       </Pressable>
       <CopyButton standalone text={text} />
     </View>
@@ -57,7 +41,7 @@ function CodeBlock({ language, text }: { language?: string; text: string }) {
   </View>;
 }
 
-function RichText({ text }: { text: string }) {
+function RichText({ text, reveal }: { text: string; reveal: () => void }) {
   const { t, copy } = useUI();
   const tokens = useMemo(() => markdown(text), [text]);
   const body = [s.text, { color: t.ink }];
@@ -114,7 +98,7 @@ function RichText({ text }: { text: string }) {
               {row.map((cell, c) => <Text selectable key={c} style={[body, s.cell, !r && s.bold, { textAlign: cell.align ?? 'left' }]}>{inline(cell.tokens)}</Text>)}
             </View>)}</View>
         </ScrollView>;
-        case 'code': return <CodeBlock key={i} language={token.lang} text={token.text} />;
+        case 'code': return <CodeBlock key={i} language={token.lang} text={token.text} reveal={reveal} />;
         case 'paragraph':
         case 'text': return <Text key={i} selectable style={body}>{token.tokens ? inline(token.tokens) : token.text}</Text>;
         default: return <Text key={i} selectable style={body}>{token.raw}</Text>;
@@ -125,20 +109,70 @@ function RichText({ text }: { text: string }) {
   return <View style={s.blocks}>{blocks(tokens)}</View>;
 }
 
-export const MessageBody = memo(function MessageBody({ message, quote, reuse }: {
-  message: TimelineRow; quote?: (value: string) => void; reuse?: (value: string) => void;
+// Measure the rendered Markdown so the same preview works with large type and narrow screens.
+function MessagePreview({ message, children }: {
+  message: TimelineRow;
+  children: (reveal: () => void, expand?: ReturnType<typeof useDisclosure>['toggle']) => ReactNode;
+}) {
+  const { t, copy } = useUI();
+  const { fontScale } = useWindowDimensions();
+  const { open: expanded, toggle, reveal } = useDisclosure();
+  const [overflow, setOverflow] = useState(false);
+  const [width, setWidth] = useState<number>();
+  const user = message.role === 'user';
+  const line = Math.ceil(24 * fontScale);
+  const limit = line * 3;
+  const surface = user ? t.prompt : t.canvas;
+  const clipped = !expanded && overflow;
+  // Keep a full line for the control when large type or a narrow bubble
+  // would otherwise obscure most of the last visible line.
+  const inline = clipped && user && !!width && width >= 154 * fontScale;
+  return <View>
+    <View style={clipped && { height: limit, overflow: 'hidden', width: user ? width : undefined, maxWidth: '100%' }}>
+      <View style={clipped && s.unbounded} onLayout={e => {
+        const layout = e.nativeEvent.layout;
+        setOverflow(layout.height > limit + 1);
+        if (user && !clipped) setWidth(layout.width);
+      }}>
+        {children(reveal, clipped ? toggle : undefined)}
+      </View>
+      {clipped && !inline && <View pointerEvents="none" style={[s.fade, {
+        backgroundImage: `linear-gradient(to bottom, ${surface}00, ${surface})`,
+      }]} />}
+    </View>
+    {overflow && <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
+      accessibilityLabel={expanded ? copy.collapse : copy.expand} hitSlop={8}
+      testID={'toggle-message-' + message.id} onPress={toggle}
+      style={[s.disclosure, user && s.trailing, inline && s.inlineDisclosure]}>
+      {({ pressed }) => <View style={[s.disclosureLabel, { minHeight: line },
+        inline && { backgroundImage: `linear-gradient(to right, ${surface}00, ${surface} 28%)`, paddingLeft: 28 }]}>
+        <View style={[s.link, pressed && { backgroundColor: t.disclosure + '20' }]}>
+          <Text style={[shared.meta, s.linkText, { color: t.disclosure }]}>{expanded ? copy.collapse : copy.expand}</Text>
+          <DisclosureArrow open={expanded} inline color={t.disclosure} />
+        </View>
+      </View>}
+    </Pressable>}
+  </View>;
+}
+
+export const MessageBody = memo(function MessageBody({ message, quote, reuse, interim }: {
+  message: TimelineRow; interim?: boolean; quote?: (value: string) => void; reuse?: (value: string) => void;
 }) {
   const { t, copy } = useUI();
   const share = useRef<ComponentRef<typeof View>>(null);
   const [menu, setMenu] = useState(false);
+  const [actions, setActions] = useState(false);
   if (message.role === 'user') {
-    return <View style={[s.bubble, { backgroundColor: t.paper }]}>
-      {!!message.text && <Pressable testID={'user-message-' + message.id} accessibilityRole="button"
-        accessibilityHint={copy.actions} delayLongPress={350} onLongPress={() => setMenu(true)} hitSlop={9}
-        onPress={() => setMenu(true)}
-        style={({ pressed }) => pressed && { opacity: 0.65 }}>
-        <Text style={[s.text, { color: t.ink }]}>{message.text}</Text>
-      </Pressable>}
+    return <View style={[s.bubble, { backgroundColor: t.prompt }]}>
+      <MessagePreview message={message}>{(_, expand) => <>
+        {!!message.text && <Pressable testID={'user-message-' + message.id} accessibilityRole="button"
+          accessibilityHint={expand ? copy.expand : copy.actions} delayLongPress={350} onLongPress={() => setMenu(true)} hitSlop={9}
+          onPress={expand ?? (() => setMenu(true))}
+          style={({ pressed }) => pressed && { opacity: 0.65 }}>
+          <Text style={[s.text, { color: t.promptInk }]}>{message.text}</Text>
+        </Pressable>}
+        <MessageExtras message={message} />
+      </>}</MessagePreview>
       {menu && <Menu title={copy.yourMessage} close={() => setMenu(false)}>
         <MenuItem label={copy.copy} icon="copy" onPress={async () => {
           setMenu(false);
@@ -151,21 +185,27 @@ export const MessageBody = memo(function MessageBody({ message, quote, reuse }: 
           onPress={() => { setMenu(false); reuse(message.text); }} />}
         <Text selectable style={[s.preview, shared.meta, { color: t.secondary }]}>{message.text}</Text>
       </Menu>}
-      <MessageExtras message={message} />
       <Outcome message={message} />
     </View>;
   }
 
   if (message.activity) return <Activity messages={message.activity} />;
-  if (message.role !== 'assistant') return <EventRow message={message} />;
+  if (message.role === 'plan') return <EventRow message={message} />;
+  if (message.role !== 'assistant') return <MessagePreview message={message}>
+    {() => <EventRow message={message} />}
+  </MessagePreview>;
   return <View style={s.answer}>
-    <RichText text={message.text} />
-    <MessageExtras message={message} />
+    <MessagePreview message={message}>{reveal => <>
+      {interim ? <Pressable accessible={false} onPress={() => setActions(value => !value)}>
+        <RichText text={message.text} reveal={reveal} />
+      </Pressable> : <RichText text={message.text} reveal={reveal} />}
+      <MessageExtras message={message} />
+    </>}</MessagePreview>
     {message.item?.status === 'ITEM_STATUS_IN_PROGRESS' ? <View style={[shared.bar, s.streaming]}>
-      <ActivityIndicator color={t.secondary} size="small" />
+      <ThinkingOrb />
       <Text style={[shared.meta, { color: t.secondary }]}>{copy.streaming}</Text>
     </View> : <Outcome message={message} />}
-    {!!message.text && message.item?.status !== 'ITEM_STATUS_IN_PROGRESS' && <View style={s.actions}>
+    {(!interim || actions) && !!message.text && message.item?.status !== 'ITEM_STATUS_IN_PROGRESS' && <View style={s.actions}>
       <CopyButton text={message.text} />
       {quote && <MessageAction name="quote" label={copy.quote}
         onPress={() => quote(message.text)} />}
@@ -178,8 +218,16 @@ export const MessageBody = memo(function MessageBody({ message, quote, reuse }: 
 });
 
 const s = StyleSheet.create({
-  text: { fontSize: 17, lineHeight: 26 },
-  bubble: { alignSelf: 'flex-end', maxWidth: '85%', borderRadius: 20, paddingHorizontal: 16, paddingVertical: 11, marginVertical: 12 },
+  unbounded: { position: 'absolute', top: 0, left: 0, right: 0 },
+  fade: { position: 'absolute', left: 0, right: 0, bottom: 0, height: 18 },
+  disclosure: { alignSelf: 'flex-start', justifyContent: 'center', minHeight: target, marginVertical: -5, marginLeft: -5 },
+  trailing: { alignSelf: 'flex-end', marginRight: -5 },
+  inlineDisclosure: { position: 'absolute', right: 0, bottom: 0, marginVertical: 0, minHeight: 0 },
+  disclosureLabel: { justifyContent: 'center' },
+  link: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 5, borderRadius: 7 },
+  linkText: { fontWeight: '600' },
+  text: { fontSize: 16, lineHeight: 24 },
+  bubble: { alignSelf: 'flex-end', maxWidth: '73%', borderRadius: 20, paddingHorizontal: 14, paddingVertical: 11, marginVertical: 14 },
   answer: { marginTop: 12, marginBottom: 6 },
   preview: { marginHorizontal: 12, marginBottom: 12 },
   streaming: { marginVertical: 12, gap: 8 },

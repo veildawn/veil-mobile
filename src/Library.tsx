@@ -5,7 +5,8 @@ import {
 } from 'react-native';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
-  Button, EmptyState, Icon, IconButton, InputSurface, LoadingRows, Menu, MenuItem, NavBar, Notice, shared, target, useUI,
+  Button, EmptyState, Icon, IconButton, InputSurface, LoadingRows, MacTitle, Menu, MenuItem, NavBar,
+  Notice, shared, target, ToolbarButton, useUI,
 } from './chrome';
 import { IOSGlass } from './Glass';
 import { NewConversation } from './Models';
@@ -100,10 +101,10 @@ export function Hosts({ navigation }: Page<'Hosts'>) {
 
   return <SafeAreaView style={shared.flex}>
     <View style={shared.boundary}>
-      <View style={s.homeBar}>
+      <View style={shared.toolbar}>
         <Text accessibilityRole="header" style={[shared.title, shared.flex, { color: t.ink }]}>{copy.brand}</Text>
-        {(hosts.length > 0 || failed) && <IconButton name="add" label={copy.addMac} testID="host-add"
-          raised size={17} onPress={() => navigation.navigate('Connect', {})} />}
+        {(hosts.length > 0 || failed) && <ToolbarButton name="add" label={copy.addMac} testID="host-add"
+          onPress={() => navigation.navigate('Connect', {})} />}
       </View>
       <FlatList data={hosts} keyExtractor={host => host.id} contentContainerStyle={s.content}
         refreshControl={transport ? <RefreshControl refreshing={loading && hosts.length > 0} onRefresh={reload}
@@ -203,26 +204,23 @@ export function Threads({ navigation, route }: Page<'Threads'>) {
     <Text style={[shared.meta, { color: t.ink }]}>{copy[filter]} · {rows.length}</Text>
     <Icon name="clear" size={14} color={t.secondary} />
   </Pressable>;
-  const filterButton = <IconButton name="filter" raised={!!IOSGlass} label={copy.filter} size={17}
-    color={filter === 'all' ? t.secondary : t.ink}
-    onPress={() => { Keyboard.dismiss(); setFiltering(true); }} testID="thread-filter" />;
-
   return <SafeAreaView style={shared.flex} edges={['top', 'left', 'right']}>
     <View style={shared.boundary}>
-      <NavBar title={copy.threads} subtitle={host.name} back={navigation.goBack}
-        onTitlePress={multi ? switchMac : undefined}
-        right={<IconButton name="refresh" label={copy.refresh} onPress={reload} busy={loading}
-          size={16} raised testID="threads-refresh" />} />
-      {(threads.length > 0 || !!query) && <View style={s.searchRow}>
+      <NavBar back={navigation.goBack}
+        right={<ToolbarButton name="refresh" label={copy.refresh} onPress={reload} busy={loading}
+          testID="threads-refresh" />}>
+        <MacTitle title={copy.threads} subtitle={host.name} onPress={multi ? switchMac : undefined} />
+      </NavBar>
+      {(threads.length > 0 || !!query) && <View style={[shared.toolbar, s.searchRow]}>
         <InputSurface style={s.search}>
           <Icon name="search" size={17} color={t.secondary} />
           <TextInput style={[s.searchInput, { color: t.ink }]} value={query} placeholder={copy.search}
             onChangeText={setQuery} testID="thread-search" placeholderTextColor={t.secondary} accessibilityLabel={copy.search}
             selectionColor={t.ink} autoCapitalize="none" autoCorrect={false} returnKeyType="search" />
           {!!query && <IconButton name="clear" label={copy.clear} size={17} color={t.secondary} onPress={() => setQuery('')} />}
-          {!IOSGlass && filterButton}
         </InputSurface>
-        {!!IOSGlass && filterButton}
+        <ToolbarButton name="filter" label={copy.filter} testID="thread-filter"
+          onPress={() => { Keyboard.dismiss(); setFiltering(true); }} />
       </View>}
       {activeFilter && IOSGlass ? <IOSGlass isInteractive style={s.filterGlass}>{activeFilter}</IOSGlass> : activeFilter}
       <FlatList data={rows} keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag"
@@ -307,7 +305,7 @@ export function Threads({ navigation, route }: Page<'Threads'>) {
                 </>}
               </View>}
               {draft && <Text style={[shared.meta, s.note, { color: draft.status === 'failed' ? t.danger : t.secondary }]}
-                numberOfLines={1}>{status} · {draft.text.trim().replace(/\s+/g, ' ')}</Text>}
+                numberOfLines={1}>{status} · {draft.text.trim().replace(/\s+/g, ' ') || draft.files?.[0]?.name}</Text>}
             </View>
             <View style={s.trailing}>
               {timestamp && <Text style={[shared.small, s.count, { color: t.secondary }]}>{timestamp}</Text>}
@@ -339,7 +337,6 @@ export function Threads({ navigation, route }: Page<'Threads'>) {
 }
 
 const s = StyleSheet.create({
-  homeBar: { flexDirection: 'row', alignItems: 'center', minHeight: 68, paddingLeft: 20, paddingRight: IOSGlass ? 16 : 13 },
   section: { fontWeight: '500', paddingTop: 18, paddingBottom: 5 },
   content: { flexGrow: 1, paddingHorizontal: 18, paddingBottom: 20 },
   row: { borderBottomWidth: StyleSheet.hairlineWidth, flexDirection: 'row', alignItems: 'center' },
@@ -370,7 +367,7 @@ const s = StyleSheet.create({
     borderRadius: 10, paddingHorizontal: 5, overflow: 'hidden' },
   pressed: { opacity: 0.5 },
   note: { marginTop: 3 },
-  searchRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginHorizontal: 16, marginTop: 8, marginBottom: 2 },
+  searchRow: { marginTop: 4, marginBottom: 2 },
   search: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, borderRadius: 16, paddingLeft: 14 },
   searchInput: { flex: 1, minHeight: target, fontSize: 16, paddingVertical: 10, paddingRight: 12 },
 });

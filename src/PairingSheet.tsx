@@ -7,7 +7,7 @@ import {
   StyleSheet, Text, TextInput, useWindowDimensions, View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { Button, Icon, IconButton, InputSurface, shared, target, useUI } from './chrome';
+import { Button, Icon, InputSurface, shared, target, ToolbarButton, useUI } from './chrome';
 import { maxPairingCharacters, pairingRoute, pairingScene, readPairingQR, readPairingText } from './pairing';
 import { PairingArtwork } from './PairingArtwork';
 import { PairingScanner } from './PairingScanner';
@@ -244,10 +244,9 @@ export function PairingSheet({
     compact ? 60 : roomy ? 104 : 80;
   return <SafeAreaView style={[shared.flex, { backgroundColor: t.canvas }]} onAccessibilityEscape={requestClose}>
     <KeyboardAvoidingView style={shared.flex} behavior={Platform.OS === 'android' ? 'height' : undefined}>
-      {!busy && <View style={s.top}>
+      {!busy && <View style={shared.toolbar}>
         {manual || close ?
-          <IconButton name="back" label={copy.back} raised testID="pairing-close"
-            size={16} strong onPress={requestClose} /> :
+          <ToolbarButton name="back" label={copy.back} testID="pairing-close" onPress={requestClose} /> :
           <View style={s.brand}>
             <Image source={require('../assets/Veil.png')} style={s.logo} accessible={false} />
             <Text style={[s.wordmark, { color: t.ink }]}>{copy.brand}</Text>
@@ -333,8 +332,6 @@ export function PairingSheet({
 }
 
 const s = StyleSheet.create({
-  top: { minHeight: 58, paddingHorizontal: 17, alignItems: 'flex-start', justifyContent: 'center',
-    width: '100%', maxWidth: 492, alignSelf: 'center' },
   brand: { flexDirection: 'row', gap: 8, alignItems: 'center', paddingLeft: 6 },
   logo: { width: 23, height: 23, borderRadius: 6 },
   wordmark: { fontSize: 20, fontWeight: '700', letterSpacing: -0.7 },

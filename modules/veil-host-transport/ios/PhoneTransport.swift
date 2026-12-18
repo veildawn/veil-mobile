@@ -315,6 +315,17 @@ actor PhoneTransport {
         return PhonePage(response: reply, messages: messages, olderCursor: cursor.map(String.init))
     }
 
+    func activityDetail(hostID: String, threadID: String, itemID: String) async throws -> VPItemBodyResponse {
+        let host = try storedHost(hostID)
+        guard host.grant.permits(threadID), host.grant.canViewDetails, !itemID.isEmpty else { throw PhoneLinkError.denied }
+        let result: VPItemBodyResponse = try await call(host, VPOperation.itemBody.rawValue, request: VPItemBodyRequest.with {
+            $0.itemID = itemID
+            $0.mobileThreadID = threadID
+        })
+        guard try storedHost(hostID).grant == host.grant else { throw PhoneLinkError.denied }
+        return result
+    }
+
     func providers(hostID: String) async throws -> VPProviderListResponse {
         try await call(storedHost(hostID), VPOperation.providerList.rawValue, request: VPEmpty())
     }
@@ -332,7 +343,7 @@ actor PhoneTransport {
     }
 
     func createThread(hostID: String, projectID: String, title: String, instance: String,
-                      model: String, requestID: String) async throws -> String {
+                      model: String, requestID: String, effort: String = "") async throws -> String {
         let host = try storedHost(hostID)
         guard host.grant.canCreate, !projectID.isEmpty, !instance.isEmpty,
               title.utf8.count <= 256, (1...128).contains(requestID.utf8.count) else { throw PhoneLinkError.denied }
@@ -342,16 +353,73 @@ actor PhoneTransport {
             $0.workspaceMode = .main
             $0.workMode = .direct
             $0.runtimeMode = .supervised
-            $0.selection = .with { $0.instanceID = instance; $0.model = model }
+            $0.selection = .with {
+                $0.instanceID = instance
+                $0.model = model
+                if !effort.isEmpty { $0.options["effort"] = effort }
+            }
         }, command: commandID(hostID, projectID, requestID))
         guard host.grant.permits(response.threadID) else { throw PhoneLinkError.invalid }
         return response.threadID
     }
 
-    func send(hostID: String, threadID: String, text: String, requestID: String, route: VPModelSelection? = nil) async throws {
+    func setThreadModel(hostID: String, threadID: String, instance: String, model: String, requestID: String, effort: String = "") async throws {
+        let host = try storedHost(hostID)
+        guard host.grant.permits(threadID), host.grant.canSend, !instance.isEmpty,
+              (1...128).contains(requestID.utf8.count) else { throw PhoneLinkError.denied }
+        let _: VPEmpty = try await call(host, VPOperation.threadSetSelection.rawValue, request: VPThreadSetSelectionRequest.with {
+            $0.threadID = threadID
+            $0.selection = .with {
+                $0.instanceID = instance
+                $0.model = model
+                if !effort.isEmpty { $0.options["effort"] = effort }
+            }
+        }, command: commandID(hostID, threadID, requestID))
+    }
+
+    func manageThread(hostID: String, threadID: String, action: String, value: String, requestID: String) async throws {
+        let host = try storedHost(hostID)
+        guard host.grant.canManage, host.grant.permits(threadID),
+              (1...128).contains(requestID.utf8.count) else { throw PhoneLinkError.denied }
+        let key = commandID(hostID, threadID, requestID)
+        switch action {
+        case "rename":
+            guard (1...256).contains(value.utf8.count) else { throw PhoneLinkError.invalid }
+            let _: VPEmpty = try await call(host, VPOperation.threadRename.rawValue, request: VPThreadRenameRequest.with {
+                $0.threadID = threadID
+                $0.title = value
+            }, command: key, manage: true)
+        case "pin", "archive":
+            guard value == "true" || value == "false" else { throw PhoneLinkError.invalid }
+            let _: VPEmpty = try await call(host, VPOperation.threadSetLifecycle.rawValue, request: VPThreadSetLifecycleRequest.with {
+                $0.threadID = threadID
+                if action == "pin" { $0.pinned = value == "true" }
+                else { $0.lifecycle = value == "true" ? .archived : .active }
+            }, command: key, manage: true)
+        case "mode":
+            let mode: VPRuntimeMode
+            switch value {
+            case "RUNTIME_MODE_SUPERVISED": mode = .supervised
+            case "RUNTIME_MODE_AUTO_ACCEPT_EDITS": mode = .autoAcceptEdits
+            case "RUNTIME_MODE_AUTO": mode = .auto
+            case "RUNTIME_MODE_FULL_ACCESS": mode = .fullAccess
+            default: throw PhoneLinkError.invalid
+            }
+            let _: VPEmpty = try await call(host, VPOperation.threadSetSelection.rawValue, request: VPThreadSetSelectionRequest.with {
+                $0.threadID = threadID
+                $0.runtimeMode = mode
+            }, command: key, manage: true)
+        default: throw PhoneLinkError.invalid
+        }
+    }
+
+    func send(hostID: String, threadID: String, text: String, requestID: String, route: VPModelSelection? = nil,
+              uploads: [VPBlobPutRequest] = []) async throws {
         let host = try storedHost(hostID)
         guard host.grant.permits(threadID), host.grant.canSend else { throw PhoneLinkError.denied }
-        guard (1...16_384).contains(text.utf8.count), (1...128).contains(requestID.utf8.count) else {
+        guard !text.isEmpty || !uploads.isEmpty, text.utf8.count <= 16_384, (1...128).contains(requestID.utf8.count),
+              uploads.isEmpty || host.grant.canManage, uploads.count <= 10,
+              uploads.reduce(0, { $0 + $1.data.count }) <= 6 * 1024 * 1024 else {
             throw PhoneLinkError.invalid
         }
         let cmd = commandID(hostID, threadID, requestID)
@@ -360,7 +428,8 @@ actor PhoneTransport {
             if let route { $0.route = route }
             $0.delivery = .queue
             $0.message = .with { $0.text = text; $0.clientMessageID = requestID }
-        }, command: cmd)
+            $0.mobileUploads = uploads
+        }, command: cmd, manage: !uploads.isEmpty)
     }
 
     // Only accept the authenticated Mac's own grant. Never replace the paired
@@ -373,7 +442,7 @@ actor PhoneTransport {
         let first = try await Self.readFrame(from: receiver)
         guard case let .hello(hello) = first.kind, !hello.hasError,
               hello.kind == .host, hello.schemaFingerprint == VPProtocol.schemaFingerprint else { throw PhoneLinkError.incompatible }
-        let grant = try host.grant.changingAccess(to: hello.mobileAccess)
+        let grant = try host.grant.changingAccess(to: hello.mobileAccess).allowingDetails(hello.mobileViewDetails)
         var hosts = try storedHosts()
         guard let i = hosts.firstIndex(where: { $0.id == host.id }),
               hosts[i].grant == host.grant || hosts[i].grant == grant else { throw PhoneLinkError.disconnected }
@@ -486,18 +555,22 @@ actor PhoneTransport {
     }
 
     private func call<Request: Message, Response: Message>(
-        _ host: PhoneHost, _ operation: String, request: Request, command: String = ""
+        _ host: PhoneHost, _ operation: String, request: Request, command: String = "", manage: Bool = false
     ) async throws -> Response {
         guard !pairInProgress else { throw PhoneLinkError.unavailable }
         let connection = try await connected(id: host.id, addresses: host.addresses, relay: host.relay, alpn: MobilePairingWire.messagingALPN)
         defer { Self.close(connection) }
         let payload = try request.serializedData()
-        let result: Response = try await Self.withConnection(connection, timeout: .seconds(16)) {
+        let result: Response = try await Self.withConnection(connection, timeout: .seconds(payload.count > 65_536 ? 90 : 16)) {
             let stream = try await connection.openBi()
             let sender = stream.send()
             let receiver = stream.recv()
             let grant = try await self.hello(sender, receiver, host: host)
-            if operation == VPOperation.turnSend.rawValue && !grant.canSend { throw PhoneLinkError.denied }
+            if operation == VPOperation.itemBody.rawValue && !grant.canViewDetails { throw PhoneLinkError.denied }
+            if manage && !grant.canManage { throw PhoneLinkError.denied }
+            if !grant.canSend && (operation == VPOperation.turnSend.rawValue || operation == VPOperation.threadSetSelection.rawValue) {
+                throw PhoneLinkError.denied
+            }
             if operation == VPOperation.threadCreate.rawValue && !grant.canCreate { throw PhoneLinkError.denied }
             try await Self.writeFrame(.with { $0.request = .with {
                 $0.id = 1

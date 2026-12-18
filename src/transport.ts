@@ -11,6 +11,8 @@ export interface PairedHost {
   name: string;
   canSend?: boolean;
   canCreate?: boolean;
+  canManage?: boolean;
+  canViewDetails?: boolean;
 }
 
 export interface VeilThread {
@@ -82,15 +84,22 @@ export interface ConversationPage {
  */
 export type Project = { id: string; name: string };
 export type Library = { threads: VeilThread[]; projects: Project[] };
-export type ModelRoute = { instanceId: string; model: string };
+export type ModelRoute = { effort?: string; instanceId: string; model: string; driver?: string; displayName?: string };
+
+export type ThreadAction = 'pin' | 'archive' | 'rename' | 'mode';
+export type Upload = { name: string; type: string; base64: string };
 
 interface LibraryTransport extends Partial<LiveTransport> {
+  activityDetail?(host: string, thread: string, item: string): Promise<string>;
   subscribeAccess?(host: string): Promise<string>;
   waitForAccessChange?(subscription: string): Promise<void>;
   library?(host: string): Promise<Library>;
   providers?(host: string): Promise<string>;
   usage?(host: string, instance: string): Promise<string>;
-  createThread?(host: string, project: string, title: string, instance: string, model: string, key: string): Promise<string>;
+  createThread?(host: string, project: string, title: string, instance: string, model: string, key: string, effort?: string): Promise<string>;
+  setThreadModel?(host: string, id: string, instance: string, model: string, key: string, effort?: string): Promise<void>;
+  manageThread?(host: string, id: string, action: ThreadAction, value: string, key: string): Promise<void>;
+  sendTurn?(host: string, id: string, text: string, key: string, selection: Record<string, string>, files: Upload[]): Promise<void>;
   sendWithModel?(host: string, id: string, text: string, key: string, instance: string, model: string): Promise<void>;
   fingerprint?(): Promise<string>;
   listHosts(): Promise<PairedHost[]>;

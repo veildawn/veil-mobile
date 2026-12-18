@@ -3,8 +3,8 @@ import UIKit
 import SwiftProtobuf
 
 private func hostInfo(_ host: PhoneHost) -> [String: Any] {
-    ["id": host.id, "name": host.name, "canSend": host.grant.canSend, "canCreate": host.grant.canCreate,
-     "model": host.model ?? "", "lastPath": host.lastPath ?? "",
+    ["id": host.id, "name": host.name, "canSend": host.grant.canSend, "canCreate": host.grant.canCreate, "canManage": host.grant.canManage,
+     "canViewDetails": host.grant.canViewDetails, "model": host.model ?? "", "lastPath": host.lastPath ?? "",
      "mode": host.relay == nil ? "direct" : host.addresses.isEmpty ? "relay" : "automatic",
      "address": host.relay?.url ?? host.addresses.first ?? ""]
 }
@@ -90,9 +90,42 @@ public final class VeilHostTransportModule: Module {
             try await link.usage(hostID: hostID, instance: instance).jsonString()
         }
         AsyncFunction("createThread") {
-            (hostID: String, projectID: String, title: String, instance: String, model: String, key: String) async throws -> String in
+            (hostID: String, projectID: String, title: String, instance: String, model: String, key: String, effort: String?) async throws -> String in
             try await link.createThread(hostID: hostID, projectID: projectID, title: title, instance: instance,
-                                        model: model, requestID: key)
+                                        model: model, requestID: key, effort: effort ?? "")
+        }
+        AsyncFunction("setThreadModel") {
+            (hostID: String, threadID: String, instance: String, model: String, key: String, effort: String?) async throws in
+            try await link.setThreadModel(hostID: hostID, threadID: threadID, instance: instance, model: model, requestID: key, effort: effort ?? "")
+        }
+        AsyncFunction("manageThread") {
+            (hostID: String, threadID: String, action: String, value: String, key: String) async throws in
+            try await link.manageThread(hostID: hostID, threadID: threadID, action: action, value: value, requestID: key)
+        }
+        AsyncFunction("sendTurn") {
+            (hostID: String, threadID: String, text: String, key: String, selection: [String: String],
+             files: [[String: String]]) async throws in
+            guard files.count <= 10 else { throw PhoneLinkError.invalid }
+            var remaining = 6 * 1024 * 1024
+            let uploads = try files.map { file -> VPBlobPutRequest in
+                guard let name = file["name"], let encoded = file["base64"], encoded.count <= 8_388_608,
+                      let bytes = Data(base64Encoded: encoded), !bytes.isEmpty, bytes.count <= remaining
+                else { throw PhoneLinkError.invalid }
+                remaining -= bytes.count
+                return .with {
+                    $0.fileName = name
+                    $0.mediaType = file["type"] ?? "application/octet-stream"
+                    $0.data = bytes
+                }
+            }
+            let route: VPModelSelection? = selection["instanceId"].map { instance in
+                .with {
+                    $0.instanceID = instance
+                    $0.model = selection["model"] ?? ""
+                    $0.options["effort"] = selection["effort"]
+                }
+            }
+            try await link.send(hostID: hostID, threadID: threadID, text: text, requestID: key, route: route, uploads: uploads)
         }
         AsyncFunction("sendWithModel") {
             (hostID: String, threadID: String, text: String, key: String, instance: String, model: String) async throws in
@@ -111,6 +144,9 @@ public final class VeilHostTransportModule: Module {
 
         // ProtoJSON is only the local Swift-to-JS representation. The wire
         // remains the desktop binary VP protocol, including 64-bit ordinals.
+        AsyncFunction("activityDetail") { (hostID: String, threadID: String, itemID: String) async throws -> String in
+            try await link.activityDetail(hostID: hostID, threadID: threadID, itemID: itemID).jsonString()
+        }
         AsyncFunction("threadPage") { (hostID: String, threadID: String, before: String?) async throws -> String in
             try await link.conversation(hostID: hostID, threadID: threadID, before: before).response.jsonString()
         }

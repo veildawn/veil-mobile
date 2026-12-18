@@ -1,13 +1,14 @@
 import { requireOptionalNativeModule } from 'expo';
 import { SymbolView, type AndroidSymbol, type SFSymbol } from 'expo-symbols';
-import { createContext, useContext, type ReactNode } from 'react';
+import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
 import {
-  ActivityIndicator, Modal, Platform, Pressable, ScrollView, StyleSheet,
+  ActivityIndicator, Keyboard, Modal, Platform, Pressable, ScrollView, StyleSheet,
   Text, View, type StyleProp, type ViewStyle,
 } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { Glass, GlassButton, GlassToolbarButton, hasGlass, IOSGlass } from './Glass';
-import { drawGlyph } from './Glyph';
+import type { SwiftToolbarAction } from './SwiftButton';
+import { drawGlyph, drawMenuGlyph, drawToolbarGlyph, toolbarIconSize, type MenuGlyph, type ToolbarGlyph } from './Glyph';
 import { strings } from './copy';
 import { theme } from './theme';
 
@@ -36,6 +37,8 @@ const symbols = {
   folderOpen: ['folder.fill', 'folder_open'],
   pin: ['pin.fill', 'push_pin'],
   terminal: ['terminal', 'terminal'],
+  wrap: ['return', 'wrap_text'],
+  unwrap: ['arrow.right', 'arrow_forward'],
   reasoning: ['lightbulb', 'lightbulb'],
   tool: ['wrench.and.screwdriver', 'build'],
   info: ['info.circle', 'info'],
@@ -44,12 +47,20 @@ const symbols = {
   complete: ['checkmark.circle.fill', 'check_circle'],
   progress: ['circle.lefthalf.filled', 'timelapse'],
   task: ['checklist', 'checklist'],
-  filter: [IOSGlass ? 'line.3.horizontal.decrease' : 'line.3.horizontal.decrease.circle', 'filter_list'],
+  filter: ['line.3.horizontal.decrease', 'filter_list'],
   bell: ['bell', 'notifications'],
   agent: ['cpu', 'smart_toy'],
+  model: ['square.3.layers.3d', 'layers'],
   running: ['play.circle', 'play_circle'],
   pair: ['macbook.and.iphone', 'devices'],
   photo: ['photo.on.rectangle', 'photo_library'],
+  camera: ['camera', 'photo_camera'],
+  photos: ['photo', 'photo'],
+  files: ['paperclip', 'attach_file'],
+  supervisedMode: ['hand.raised', 'back_hand'],
+  editMode: ['pencil.and.outline', 'edit'],
+  autoMode: ['wand.and.stars', 'auto_fix_high'],
+  fullMode: ['exclamationmark.shield', 'gpp_maybe'],
   qr: ['qrcode.viewfinder', 'qr_code_scanner'],
   keyboard: ['keyboard', 'keyboard'],
   hideKeyboard: ['keyboard.chevron.compact.down', 'keyboard_hide'],
@@ -63,6 +74,10 @@ const symbols = {
   share: ['square.and.arrow.up', 'share'],
   paste: ['doc.on.clipboard', 'content_paste'],
   code: ['chevron.left.forwardslash.chevron.right', 'code'],
+  pencil: ['pencil', 'edit'],
+  archive: ['archivebox', 'archive'],
+  subagents: ['cpu', 'smart_toy'],
+  changes: ['arrow.triangle.branch', 'account_tree'],
   file: ['doc.text', 'description'],
   shield: ['checkmark.shield', 'verified_user'],
   warning: ['exclamationmark.circle', 'error'],
@@ -81,7 +96,12 @@ export function Icon({ name, size = 20, color, strong }: {
     weight={strong ? 'semibold' : 'regular'} aria-hidden accessible={false} pointerEvents="none" />;
 }
 
+const toolbarSize = target;
+const toolbarInset = 19;
+
 export const shared = StyleSheet.create({
+  toolbar: { width: '100%', maxWidth: 740, alignSelf: 'center', flexDirection: 'row', alignItems: 'center',
+    minHeight: toolbarSize + 8, paddingBottom: 8, paddingHorizontal: toolbarInset, gap: 11 },
   flex: { flex: 1 },
   center: { alignItems: 'center', justifyContent: 'center' },
   bar: { flexDirection: 'row', alignItems: 'center', gap: 10 },
@@ -98,22 +118,119 @@ export const shared = StyleSheet.create({
   },
 });
 
-export function IconButton({ name, label, onPress, raised, disabled, busy, size, color, testID, strong }: {
-  name: IconName; label: string; onPress: () => void; raised?: boolean; disabled?: boolean;
+type IconButtonProps = {
+  name: IconName; label: string; onPress: () => void; disabled?: boolean;
   busy?: boolean; size?: number; color?: string; testID?: string; strong?: boolean;
-}) {
+};
+
+export function IconButton({ name, label, onPress, disabled, busy, size, color, testID, strong }: IconButtonProps) {
   const { t } = useUI();
-  if (raised && GlassToolbarButton) return <GlassToolbarButton label={label} icon={<Icon name={name} color={color} strong={strong} />}
-    ink={color ?? t.ink} onPress={onPress} testID={testID} inactive={disabled} busy={busy} />;
-  const content = busy ? <ActivityIndicator color={t.secondary} /> :
-    <Icon name={name} size={size} color={color} strong={strong} />;
   return <Pressable accessibilityRole="button" accessibilityLabel={label} testID={testID}
     onPress={onPress} disabled={disabled || busy} accessibilityState={{ disabled: !!disabled, busy: !!busy }}
     style={({ pressed }) => [s.target, { opacity: pressed ? 0.5 : disabled && !busy ? 0.38 : 1 }]}>
-    {raised ? <Glass radius={17} color={t.surface} style={[shared.center, s.raised, !hasGlass && shared.shadow]}>
-      {content}
-    </Glass> : content}
+    {busy ? <ActivityIndicator color={color ?? t.secondary} /> :
+      <Icon name={name} size={size} color={color} strong={strong} />}
   </Pressable>;
+}
+
+type ToolbarAction = Pick<IconButtonProps, 'label' | 'onPress' | 'disabled' | 'busy' | 'testID'> & {
+  name: ToolbarGlyph;
+};
+
+export type ToolbarMenuSection = {
+  title?: string;
+  items: { label: string; icon: MenuGlyph; onPress: () => void; destructive?: boolean }[];
+};
+
+type ToolbarMenuTrigger = {
+  name: 'more'; label: string; testID: string; menu: ToolbarMenuSection[];
+};
+
+// The popup shares the navigation column so it also follows the toolbar on tablets.
+export function FloatingMenu({ close, children }: {
+  close: () => void; children: (select: (action: () => void) => void) => ReactNode;
+}) {
+  const { copy } = useUI();
+  const [visible, setVisible] = useState(true);
+  const pending = useRef<() => void>(null);
+  function select(action: () => void) {
+    if (pending.current) return;
+    if (Platform.OS === 'ios') {
+      pending.current = action;
+      setVisible(false);
+    } else {
+      close();
+      action();
+    }
+  }
+  return <Modal transparent visible={visible} animationType="fade" statusBarTranslucent
+    onRequestClose={close} onDismiss={() => { close(); pending.current?.(); }}>
+    <SafeAreaProvider>
+      <Pressable style={StyleSheet.absoluteFill} onPress={close} accessibilityRole="button" accessibilityLabel={copy.close} />
+      <SafeAreaView style={shared.flex} pointerEvents="box-none" onAccessibilityEscape={close}>
+        {children(select)}
+      </SafeAreaView>
+    </SafeAreaProvider>
+  </Modal>;
+}
+
+function ToolbarPopup({ sections, close }: { sections: ToolbarMenuSection[]; close: () => void }) {
+  const { t } = useUI();
+  return <FloatingMenu close={close}>{select =>
+        <View style={[shared.boundary, s.popupAnchor]} pointerEvents="box-none">
+          <Glass radius={32} material="menu" color={t.surface} style={s.popup}>
+            <ScrollView bounces={false} keyboardShouldPersistTaps="handled" style={{ flexGrow: 0 }}>
+              {sections.map(({ title, items }, i) => <View key={items[0]?.label}
+                style={[s.popupSection, i > 0 && { borderTopWidth: 0.75, borderColor: t.line }]}>
+                {!!title && <Text style={[shared.small, s.popupLabel, { color: t.secondary }]} numberOfLines={1}>{title}</Text>}
+                {items.map(({ label, icon, destructive, onPress }) => {
+                  const color = destructive ? t.menuDanger : t.ink;
+                  return <Pressable key={label} accessibilityRole="button" accessibilityLabel={label}
+                    onPress={() => select(onPress)}
+                    style={({ pressed }) => [shared.bar, s.popupItem, items.length === 1 && s.popupSingle, pressed && { backgroundColor: t.tint }]}>
+                    {drawMenuGlyph(icon, color) ?? <Icon name={icon} size={22} color={color} />}
+                    <Text style={[shared.flex, s.popupText, { color }]}>{label}</Text>
+                  </Pressable>;
+                })}
+              </View>)}
+            </ScrollView>
+          </Glass>
+        </View>
+  }</FloatingMenu>;
+}
+
+export function ToolbarButton({ camera, caption, trailing, ...action }: ToolbarAction & {
+  camera?: boolean; caption?: boolean; trailing?: ToolbarMenuTrigger;
+}) {
+  const { t } = useUI();
+  const [open, setOpen] = useState(false);
+  const ink = camera ? theme('dark').ink : t.ink;
+  const width = trailing ? 49 : toolbarSize;
+  const controls: SwiftToolbarAction[] = [action, ...(trailing ? [trailing] : [])].map(({ name, ...props }) => {
+    const icon = drawToolbarGlyph(name, ink) ?? <Icon name={name} color={ink} size={toolbarIconSize} strong />;
+    if (!('menu' in props)) return { ...props, ink, icon };
+    return {
+      label: props.label, testID: props.testID, ink, icon,
+      onPress: () => { Keyboard.dismiss(); setOpen(true); },
+    };
+  });
+  return <View style={[s.toolbarControl, caption && { flexShrink: 1 }]}>
+    {GlassToolbarButton ?
+      <GlassToolbarButton actions={controls} width={width} height={toolbarSize} camera={camera} caption={caption} /> :
+      <Glass radius={toolbarSize / 2} color={camera ? t.camera : t.surface}
+        style={[s.toolbarSurface, !hasGlass && s.toolbarShadow]}>
+        {controls.map(({ label, onPress, testID, busy, disabled, icon }) =>
+          <Pressable key={testID ?? label} onPress={onPress} testID={testID} accessibilityRole="button"
+            accessibilityLabel={label} accessibilityState={{ disabled: !!disabled, busy: !!busy }}
+            disabled={disabled || busy}
+            style={({ pressed }) => [s.toolbarItem, caption ? s.caption : { width }, (pressed || disabled) && s.pressed]}>
+            {busy ? <ActivityIndicator color={ink} /> : icon}
+            {caption && <Text numberOfLines={1} style={[s.captionText, { color: ink }]}>{label}</Text>}
+          </Pressable>)}
+      </Glass>}
+    <View pointerEvents="none" style={[s.toolbarRim, { borderColor: ink + '30' }]} />
+    {open && trailing && <ToolbarPopup sections={trailing.menu} close={() => setOpen(false)} />}
+  </View>;
 }
 
 // Share a single surface with inline actions such as Clear and Paste.
@@ -127,36 +244,41 @@ export function InputSurface({ children, style, fallback }: {
   return <View style={[style, { backgroundColor: t.paper }, fallback]}>{children}</View>;
 }
 
-export function NavBar({ title, subtitle, back, right, onTitlePress, titleAction, signal }: {
-  signal?: 'live' | 'reconnecting';
-  title: string; subtitle?: string; back?: () => void; right?: ReactNode; onTitlePress?: () => void; titleAction?: string;
+export function NavBar({ back, right, children }: {
+  back: () => void; right: ReactNode; children: ReactNode;
+}) {
+  const { copy } = useUI();
+  return <View style={shared.toolbar}>
+    <ToolbarButton name="back" label={copy.back} onPress={back} testID="nav-back" />
+    {children}
+    {right}
+  </View>;
+}
+
+export function MacTitle({ title, subtitle, onPress }: {
+  title: string; subtitle: string; onPress?: () => void;
 }) {
   const { t, copy } = useUI();
   const content = <>
     <Text numberOfLines={2} accessibilityRole="header" style={[shared.label, s.centerText, { color: t.ink }]}>{title}</Text>
     {subtitle && <View style={s.subtitle}>
-      {signal && <View accessibilityLabel={signal === 'live' ? copy.live : copy.reconnecting} style={{
-        width: 6, height: 6, borderRadius: 3, marginRight: 2,
-        backgroundColor: signal === 'live' ? t.addition : t.warning }} />}
       <Text numberOfLines={1} style={[shared.small, { color: t.secondary, flexShrink: 1 }]}>{subtitle}</Text>
-      {onTitlePress && <Icon name="down" size={10} color={t.secondary} strong />}
+      {onPress && <Icon name="down" size={10} color={t.ink} strong />}
     </View>}
   </>;
-  const titleButton = onTitlePress && <Pressable style={({ pressed }) => [
+  if (!onPress) return <View style={s.navText}>{content}</View>;
+  const titleButton = <Pressable style={({ pressed }) => [
     IOSGlass ? s.titlePadding : s.navText, pressed && s.pressed,
-  ]} onPress={onTitlePress} accessibilityRole="button" testID={titleAction ? 'thread-models' : 'switch-mac'}
-    accessibilityLabel={[title, subtitle, signal === 'live' && copy.live, titleAction ?? copy.switchMac].filter(Boolean).join(', ')}>
+  ]} onPress={onPress} accessibilityRole="button" testID="switch-mac"
+    accessibilityLabel={[title, subtitle, copy.switchMac].filter(Boolean).join(', ')}>
     {content}
   </Pressable>;
-  return <View style={s.nav}>
-    <View style={s.navAction}>{back && <IconButton name="back" label={copy.back} onPress={back}
-      raised strong size={16} testID="nav-back" />}</View>
-    {!titleButton ? <View style={s.navText}>{content}</View> : IOSGlass ?
-      <View style={[shared.flex, shared.center]}>
-        <IOSGlass isInteractive style={s.titleGlass}>{titleButton}</IOSGlass>
-      </View> : titleButton}
-    <View style={s.navAction}>{right}</View>
-  </View>;
+  return IOSGlass ? <View style={[shared.flex, shared.center]}>
+    <IOSGlass isInteractive style={s.titleGlass}>
+      {titleButton}
+      <View pointerEvents="none" style={[s.toolbarRim, { borderColor: t.ink + '30' }]} />
+    </IOSGlass>
+  </View> : titleButton;
 }
 
 export function Button({ label, onPress, icon, secondary, busy, disabled, testID }: {
@@ -212,27 +334,27 @@ const SwiftSheet = Platform.OS === 'ios' && requireOptionalNativeModule('ExpoUI'
   ? (require('./SwiftSheet') as typeof import('./SwiftSheet')).SwiftSheet : null;
 const MenuAction = createContext((action: () => void) => action());
 
-export function Menu({ title, subtitle, close, children, footer, expandable, busy }: {
-  title: string; subtitle?: string; close: () => void; children: ReactNode; footer?: ReactNode;
-  expandable?: boolean; busy?: boolean;
+export function Menu({ title, subtitle, close, children, footer, expandable, busy, large, header }: {
+  title: string; subtitle?: string; close: () => void; children: ReactNode; footer?: ReactNode; header?: ReactNode;
+  expandable?: boolean; busy?: boolean; large?: boolean;
 }) {
   const { t, copy } = useUI();
   function content(dismiss: () => void) {
     return <>
-      <View style={[shared.bar, SwiftSheet ? s.sheetTitle : [s.menuTitle, { borderColor: t.line }]]}>
-        <View style={shared.flex}>
+      {header ?? <View style={[shared.bar, SwiftSheet ? s.sheetTitle : [s.menuTitle, { borderColor: t.line }]]}>
+        <View style={s.menuLabel}>
           <Text accessibilityRole="header" style={[shared.label, SwiftSheet && s.sheetHeading, { color: t.ink }]}
             numberOfLines={3}>{title}</Text>
           {subtitle && <Text numberOfLines={2} style={[shared.meta, { color: t.secondary }]}>{subtitle}</Text>}
         </View>
-        <IconButton name="close" label={copy.close} size={16} raised={!!IOSGlass} disabled={busy} onPress={dismiss} />
-      </View>
+        <ToolbarButton name="close" label={copy.close} disabled={busy} onPress={dismiss} />
+      </View>}
       <ScrollView style={SwiftSheet && !expandable ? { flexGrow: 0 } : undefined}
         automaticallyAdjustKeyboardInsets bounces={false} keyboardShouldPersistTaps="handled">{children}</ScrollView>
       {footer}
     </>;
   }
-  if (SwiftSheet) return <SwiftSheet close={close} expandable={expandable} busy={busy}>
+  if (SwiftSheet) return <SwiftSheet close={close} expandable={expandable} large={large} busy={busy}>
     {dismiss => <MenuAction.Provider value={dismiss}>{content(() => dismiss(close))}</MenuAction.Provider>}
   </SwiftSheet>;
   return <Modal transparent visible animationType="fade" statusBarTranslucent onRequestClose={close}>
@@ -268,12 +390,25 @@ export function MenuItem({ icon, leading, label, detail, onPress, selected, dest
 
 const s = StyleSheet.create({
   target: { width: target, height: target, alignItems: 'center', justifyContent: 'center' },
-  raised: { width: 34, height: 34 },
-  navAction: { width: GlassToolbarButton ? 48 : target, alignItems: 'center', justifyContent: 'center' },
-  nav: { paddingHorizontal: IOSGlass ? 16 : 12, minHeight: 62, gap: IOSGlass ? 10 : 6, flexDirection: 'row', alignItems: 'center', paddingVertical: 6 },
+  toolbarControl: { minHeight: toolbarSize, justifyContent: 'center' },
+  toolbarSurface: { flexDirection: 'row', alignItems: 'center' },
+  toolbarItem: { height: toolbarSize, alignItems: 'center', justifyContent: 'center' },
+  toolbarRim: { ...StyleSheet.absoluteFill, borderRadius: toolbarSize / 2, borderWidth: 0.5 },
+  popupAnchor: { alignItems: 'flex-end', paddingHorizontal: toolbarInset, paddingBottom: 10 },
+  popup: { width: 250, maxWidth: '100%', maxHeight: '100%', paddingHorizontal: 11,
+    borderCurve: 'continuous', boxShadow: '0 10px 28px #0000001A, 0 0 0 0.5px #00000022' },
+  popupSection: { marginHorizontal: 12, paddingVertical: 9 },
+  popupLabel: { paddingHorizontal: 4, paddingTop: 2, paddingBottom: 9, opacity: 0.8 },
+  popupSingle: { minHeight: target },
+  popupItem: { minHeight: Platform.OS === 'ios' ? 42 : target, marginHorizontal: -12, paddingHorizontal: 17, paddingVertical: 8, gap: 13, borderRadius: 15 },
+  popupText: { fontSize: 17, lineHeight: 23 },
+  toolbarShadow: { shadowColor: '#000', shadowOpacity: 0.06, shadowRadius: 6,
+    shadowOffset: { width: 0, height: 2 }, elevation: 2 },
+  caption: { flexDirection: 'row', paddingHorizontal: 16, gap: 7, flexShrink: 1 },
+  captionText: { fontSize: 15, fontWeight: '600', flexShrink: 1 },
   fieldGlass: { borderRadius: 28, minHeight: 48 },
-  titleGlass: { borderRadius: 26, maxWidth: '100%' },
-  titlePadding: { alignItems: 'center', justifyContent: 'center', minHeight: 44, paddingHorizontal: 16, paddingVertical: 5, gap: 1 },
+  titleGlass: { borderRadius: toolbarSize / 2, maxWidth: '100%' },
+  titlePadding: { alignItems: 'center', justifyContent: 'center', minHeight: toolbarSize, paddingHorizontal: 16, paddingVertical: 2, gap: 1 },
   navText: { flex: 1, minHeight: target, justifyContent: 'center', alignItems: 'center', gap: 2 },
   subtitle: { flexDirection: 'row', alignItems: 'center', gap: 5, maxWidth: '100%' },
   centerText: { textAlign: 'center' },
@@ -292,9 +427,11 @@ const s = StyleSheet.create({
   skeleton: { height: 16, borderRadius: 6 },
   overlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.3)', justifyContent: 'flex-end', padding: 10 },
   menu: { maxHeight: '88%', maxWidth: 510, width: '100%', alignSelf: 'center', padding: 10 },
-  sheetTitle: { paddingLeft: 12, marginBottom: 8, minHeight: 50 },
+  // A content-sized sheet measures the heading before it knows its final width.
+  menuLabel: { width: 0, flexGrow: 1, flexShrink: 1 },
+  sheetTitle: { paddingLeft: 12, paddingRight: 7, marginBottom: 8, minHeight: 50 },
   sheetHeading: { fontSize: 20, letterSpacing: -0.45 },
-  menuTitle: { paddingLeft: 12, paddingBottom: 7, marginBottom: 5, borderBottomWidth: StyleSheet.hairlineWidth },
+  menuTitle: { paddingLeft: 12, paddingRight: 9, paddingBottom: 7, marginBottom: 5, borderBottomWidth: StyleSheet.hairlineWidth },
   item: { flexDirection: 'row', alignItems: 'center', minHeight: 54, paddingHorizontal: 12,
     paddingVertical: 10, borderRadius: 14, gap: 16 },
 });

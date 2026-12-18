@@ -1,7 +1,10 @@
-import { useState } from 'react';
+import { DisclosureArrow, useDisclosure } from './Disclosure';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Icon, shared, target, useUI, type IconName } from './chrome';
 import { strings, type Copy } from './copy';
+import { CommandDetail, ViewedImages } from './ActivityDetail';
+import { isImageView } from './timeline';
+import { ThinkingOrb } from './ThinkingOrb';
 import { timelineCopy } from './timelineCopy';
 import type { VeilMessage } from './transport';
 
@@ -97,16 +100,16 @@ export function EventRow({ message }: { message: VeilMessage }) {
   const detail = details(message, copy);
   const tone = message.role === 'error' ? t.danger : t.secondary;
   const plan = message.item?.plan, steps = plan?.steps ?? [];
-  const [expanded, setExpanded] = useState(true);
+  const { open: expanded, toggle } = useDisclosure();
   const completed = steps.filter(step => step.status === 'PLAN_STEP_STATUS_COMPLETED').length;
   if (message.role === 'plan') return <View style={[s.plan, { borderColor: t.line }]}>
     <Pressable testID="toggle-plan" accessibilityRole="button" accessibilityState={{ expanded }}
-      accessibilityHint={expanded ? copy.hideSteps : copy.showSteps} onPress={() => setExpanded(!expanded)}
+      accessibilityHint={expanded ? copy.hideSteps : copy.showSteps} onPress={toggle}
       style={[shared.bar, { minHeight: target }]}>
       <Icon name={icon} color={t.ink} size={17} />
       <Text style={[shared.flex, s.strong, { color: t.ink }]}>{label}</Text>
       {!!steps.length && <Text style={[shared.small, { color: tone }]}>{completed} / {steps.length}</Text>}
-      <Icon name={expanded ? 'up' : 'down'} color={tone} size={12} />
+      <DisclosureArrow open={expanded} color={tone} />
     </Pressable>
     {!!steps.length && <View style={[s.track, { backgroundColor: t.paper }]}>
       <View style={[s.track, { backgroundColor: t.addition, width: `${completed / steps.length * 100}%` }]} />
@@ -138,7 +141,7 @@ export function EventRow({ message }: { message: VeilMessage }) {
   </View>;
 }
 
-function Step({ message }: { message: VeilMessage }) {
+export function ActivityStep({ message }: { message: VeilMessage }) {
   const { t, copy } = useUI();
   const [icon, label] = descriptor(message, copy);
   const detail = details(message, copy);
@@ -168,26 +171,62 @@ function Step({ message }: { message: VeilMessage }) {
   </View>;
 }
 
-export function Activity({ messages }: { messages: VeilMessage[] }) {
+function activityLabel(message: VeilMessage, count: number, copy: Copy) {
+  const item = message.item;
+  const running = item?.status === 'ITEM_STATUS_IN_PROGRESS';
+  const done = !item?.status || item.status === 'ITEM_STATUS_COMPLETED';
+  if (isImageView(message)) {
+    if (running) return copy.viewingImage;
+    if (!done) return copy.image;
+    return count === 1 ? copy.viewedOne : copy.viewedMany.replace('{n}', String(count));
+  }
+  if (item?.kind === 'ITEM_KIND_COMMAND') {
+    if (running) return copy.runningCommand;
+    if (count > 1) return copy.ranMany.replace('{n}', String(count));
+    const line = item.command?.command?.trim().split('\n')[0];
+    if (!done) return line || copy.command;
+    const ms = Number(item.command?.durationMs);
+    const elapsed = ms > 0 ? copy.elapsed.replace('{n}', String(Math.max(0.1, Math.round(ms / 100) / 10))) : '';
+    return (line ? copy.ran + ' ' + line : copy.ranOne) + elapsed;
+  }
+  const name = item?.toolCall?.tool || descriptor(message, copy)[1];
+  return count === 1 ? name : name + ' · ' + count;
+}
+
+export function Activity({ messages, nested = false }: { messages: VeilMessage[]; nested?: boolean }) {
   const { copy, t } = useUI();
-  const [expanded, setExpanded] = useState<boolean>();
-  const busy = messages.some(m => m.item?.status === 'ITEM_STATUS_IN_PROGRESS');
-  const open = expanded ?? (busy || messages.length <= 3 ||
-    messages.some(m => m.item?.status === 'ITEM_STATUS_FAILED'));
+  const { open, toggle } = useDisclosure();
+  const message = messages[0]!;
+  const item = message.item;
+  const image = isImageView(message);
+  const command = item?.kind === 'ITEM_KIND_COMMAND';
+  const running = item?.status === 'ITEM_STATUS_IN_PROGRESS';
+  const thinking = running && item?.kind === 'ITEM_KIND_REASONING';
   const changes = messages.flatMap(m => m.item?.status === 'ITEM_STATUS_COMPLETED' ? m.item.fileChanges ?? [] : []);
-  return <View style={s.activity}>
-    <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} testID="toggle-activity"
-      onPress={() => setExpanded(!open)} style={[shared.bar, { minHeight: target }]}>
-      <Icon name={open ? 'down' : 'chevron'} size={12} color={t.secondary} />
-      <Text style={[shared.meta, s.strong, { color: t.secondary }]}>{copy.activities} · {messages.length}</Text>
+  const grouped = command && messages.length > 1;
+  const label = activityLabel(message, messages.length, copy);
+  const showImages = image && (!item?.status || item.status === 'ITEM_STATUS_COMPLETED');
+  return <View>
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
+      accessibilityHint={open ? copy.collapse : copy.expand}
+      testID={(nested ? 'toggle-command-' : 'toggle-activity-') + message.id}
+      onPress={toggle} style={({ pressed }) => [s.summary, pressed && { backgroundColor: t.tint }]}>
+      {thinking ? <ThinkingOrb /> :
+        <Icon name={image ? 'photos' : descriptor(message, copy)[0]} size={17} color={t.activity} />}
+      <Text numberOfLines={1} style={[shared.body, s.summaryText, { color: t.activity }]}>{label}</Text>
       {!open && !!changes.length && <Text style={[shared.small, { color: t.addition }]}>
         +{changes.reduce((n, file) => n + (file.additions ?? 0), 0)}
         <Text style={{ color: t.danger }}>  −{changes.reduce((n, file) => n + (file.deletions ?? 0), 0)}</Text>
       </Text>}
-      {!open && busy && <ActivityIndicator size="small" color={t.secondary} />}
+      {!running && <Outcome message={message} />}
+      {running && !thinking && !command && !image && <ActivityIndicator size="small" color={t.secondary} />}
+      <DisclosureArrow open={open} color={open ? t.secondary : t.activity} />
     </Pressable>
-    {open && <View style={[s.steps, { borderColor: t.line }]}>
-      {messages.map(m => <Step key={m.id} message={m} />)}
+    {open && <View style={[s.branch, { borderColor: t.line }, !grouped && s.detail]}>
+      {grouped ? messages.map(m => <Activity key={m.id} messages={[m]} nested />) :
+        command ? <CommandDetail message={message} /> :
+        showImages ? <ViewedImages messages={messages} /> :
+        messages.map(m => <ActivityStep key={m.id} message={m} />)}
     </View>}
   </View>;
 }
@@ -196,8 +235,10 @@ const s = StyleSheet.create({
   plan: { borderWidth: StyleSheet.hairlineWidth, borderRadius: 16, paddingHorizontal: 16, paddingTop: 3, paddingBottom: 12, marginVertical: 10 },
   track: { height: 3, borderRadius: 2 },
   planBody: { marginTop: 13, gap: 10, paddingBottom: 3 },
-  activity: { marginVertical: 4 },
-  steps: { gap: 13, borderLeftWidth: 1.5, marginLeft: 6, paddingLeft: 15, paddingBottom: 6 },
+  summary: { flexDirection: 'row', alignItems: 'center', minHeight: 32, paddingVertical: 4, paddingHorizontal: 6, marginHorizontal: -6, borderRadius: 9, gap: 6 },
+  summaryText: { flexShrink: 1, marginLeft: 3 },
+  branch: { borderLeftWidth: StyleSheet.hairlineWidth, marginLeft: 8, paddingLeft: 15 },
+  detail: { marginVertical: 5, gap: 10 },
   step: { gap: 4 },
   strong: { fontWeight: '600', fontSize: 15 },
   extra: { marginVertical: 4, gap: 5 },

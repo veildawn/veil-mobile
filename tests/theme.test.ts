@@ -14,6 +14,7 @@ for (const mode of ['light', 'dark'] as const) {
   test(`${mode}: text and visible control ink preserve WCAG AA contrast`, () => {
     const t = theme(mode);
     const pairs = [
+      [t.composerInk, t.composer], [t.promptInk, t.prompt], [t.disclosure, t.prompt], [t.disclosure, t.canvas], [t.activity, t.canvas], [t.secondary, t.shell], [t.ink, t.shell],
       [t.ink, t.canvas], [t.ink, t.paper], [t.secondary, t.canvas],
       [t.secondary, t.paper], [t.accent, t.canvas], [t.accent, t.tint],
       [t.ink, t.attention], [t.secondary, t.attention], [t.warning, t.attention], [t.actionInk, t.action], [t.danger, t.canvas], [t.danger, t.paper],

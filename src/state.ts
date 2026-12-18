@@ -22,7 +22,13 @@ export function mergeById<T extends { id: string }>(older: readonly T[], current
   return Array.from(items.values());
 }
 
-export type Draft = { text: string; route?: ModelRoute; requestId?: string; status: 'editing' | 'sending' | 'failed' };
+export type DraftFile = { name: string; type: string; uri: string; size: number };
+export const fileLimit = 6 * 1024 * 1024;
+export function validFiles(files: DraftFile[]) {
+  return files.length <= 10 && files.every(f => f.size > 0) && files.reduce((n, f) => n + f.size, 0) <= fileLimit;
+}
+
+export type Draft = { files?: DraftFile[]; text: string; route?: ModelRoute; requestId?: string; status: 'editing' | 'sending' | 'failed' };
 export type Drafts = Map<string, Draft>;
 
 export function draftKey(hostId: string, threadId: string) {
@@ -31,6 +37,7 @@ export function draftKey(hostId: string, threadId: string) {
 
 type Action =
   | { type: 'forget'; hostId: string }
+  | { type: 'files'; key: string; files: DraftFile[] }
   | { type: 'edit'; key: string; text: string }
   | { type: 'send' | 'failed' | 'sent'; route?: ModelRoute; key: string; requestId: string };
 
@@ -42,11 +49,15 @@ export function updateDrafts(current: Drafts, action: Action): Drafts {
   const draft = current.get(key);
   if ((action.type === 'sent' || action.type === 'failed') && draft?.requestId !== action.requestId) return current;
   const next = new Map(current);
-  if (action.type === 'edit') {
+  if (action.type === 'files') {
+    if (draft?.status === 'sending' || !validFiles(action.files)) return current;
+    if (!action.files.length && !draft?.text) next.delete(key);
+    else next.set(key, { text: draft?.text ?? '', files: action.files, status: 'editing' });
+  } else if (action.type === 'edit') {
     if (draft?.status === 'sending') return current;
-    if (!action.text) next.delete(key);
+    if (!action.text && !draft?.files?.length) next.delete(key);
     else if (draft && draft.text.trim() === action.text.trim()) next.set(key, { ...draft, text: action.text });
-    else next.set(key, { text: action.text, status: 'editing' });
+    else next.set(key, { text: action.text, ...(draft?.files && { files: draft.files }), status: 'editing' });
   } else if (draft && action.type === 'send') {
     next.set(key, { ...draft, route: action.route, requestId: action.requestId, status: 'sending' });
   } else if (draft && draft.requestId === action.requestId) {

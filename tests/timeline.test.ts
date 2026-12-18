@@ -46,8 +46,9 @@ test('all desktop item kinds map to the timeline, including grouped activity and
   const items = ['USER_MESSAGE', 'AGENT_SWITCH', 'REASONING', 'COMMAND', 'FILE_CHANGE', 'WEB_SEARCH',
     'TOOL_CALL', 'PLAN', 'ASSISTANT_MESSAGE', 'NOTICE', 'ERROR'].map((k, i) => item(String(i + 1), k));
   const rows = timelineRows(snapshot(items).messages);
-  assert.deepEqual(rows.map(r => r.role), ['switch', 'user', 'activity', 'plan', 'assistant', 'notice', 'error']);
-  assert.equal(rows[2]?.activity?.length, 5);
+  assert.deepEqual(rows.map(r => r.role), ['switch', 'user', 'activity', 'activity', 'activity',
+    'activity', 'activity', 'plan', 'assistant', 'notice', 'error']);
+  assert.deepEqual(rows.flatMap(row => row.activity?.map(m => m.id) ?? []), ['3', '4', '5', '6', '7']);
   const split = timelineRows(snapshot([item('1', 'COMMAND'), { ...item('2', 'COMMAND'), turnId: 'two' }]).messages);
   assert.equal(split.length, 2);
 });
@@ -119,4 +120,15 @@ test('a later item in the same turn finishes stale reasoning in the UI only', ()
   assert.equal(timelineRows(other.messages)[0]?.item?.status, 'ITEM_STATUS_IN_PROGRESS');
   assert.equal(timelineRows(snapshot([{ ...thinking, text: ' ' }, message]).messages).length, 1);
   assert.equal(timelineRows(snapshot([{ ...thinking, text: '', textTruncated: true }, message]).messages).length, 2);
+});
+
+test('group only successive completed operations of one type and keep live and failed rows visible', () => {
+  const image = (id: string, tool: string) => ({ ...item(id, 'TOOL_CALL'), toolCall: { tool } });
+  const page = snapshot([item('1', 'COMMAND'), item('2', 'COMMAND'), image('3', 'imageView'),
+    image('4', 'view_image'), image('5', 'image_view'), image('6', 'generate_image'),
+    item('7', 'COMMAND'), { ...item('8', 'COMMAND'), status: 'ITEM_STATUS_IN_PROGRESS' },
+    { ...item('9', 'COMMAND'), status: 'ITEM_STATUS_FAILED' }, item('10', 'COMMAND')]);
+  assert.deepEqual(timelineRows(page.messages).map(row => row.activity?.map(m => m.id)),
+    [['1', '2'], ['3', '4', '5'], ['6'], ['7'], ['8'], ['9'], ['10']]);
+  assert.equal(page.messages.length, 10);
 });

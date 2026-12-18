@@ -3,6 +3,15 @@ name: Veil Mobile
 description: A Codex-style conversation reader and composer for phones and tablets.
 colors:
   canvas: "#FFFFFF"
+  prompt: "#DCE8FC"
+  prompt-ink: "#0F2747"
+  disclosure: "#1D559F"
+  activity: "#757575"
+  shell: "#F8F8F8"
+  composer: "#FFFFFF"
+  composer-ink: "#1D1D1F"
+  composer-focus: "#1A6FD8"
+  send: "#2B6CD9"
   surface: "#FFFFFF"
   paper: "#F3F3F3"
   tint: "#ECECEC"
@@ -21,6 +30,15 @@ colors:
   attention-dark: "#30251B"
   warning-dark: "#FFBB64"
   canvas-dark: "#121212"
+  prompt-dark: "#193E76"
+  prompt-ink-dark: "#F2F6FD"
+  disclosure-dark: "#BCD9FF"
+  activity-dark: "#ACACAC"
+  shell-dark: "#1D1D1D"
+  composer-dark: "#343434"
+  composer-ink-dark: "#ECECEC"
+  composer-focus-dark: "#5AA9FF"
+  send-dark: "#2C67C5"
   surface-dark: "#202020"
   paper-dark: "#272727"
   tint-dark: "#363636"
@@ -57,8 +75,8 @@ typography:
     letterSpacing: "-0.25px"
   message:
     fontFamily: "system-ui"
-    fontSize: "17px"
-    lineHeight: "26px"
+    fontSize: "16px"
+    lineHeight: "24px"
   input:
     fontFamily: "system-ui"
     fontSize: "17px"
@@ -91,17 +109,17 @@ typography:
 rounded:
   block: "14px"
   field: "16px"
-  raised: "17px"
+  raised: "22px"
   bubble: "20px"
   read-only: "22px"
   composer: "26px"
   button: "28px"
 spacing:
   bar-gap: "10px"
-  composer-inset: "12px"
+  composer-inset: "18px"
   block-gap: "15px"
-  search-inset: "16px"
-  transcript-inset: "17px"
+  search-inset: "19px"
+  transcript-inset: "24px"
   list-inset: "18px"
   pairing-inset: "24px"
 components:
@@ -121,7 +139,7 @@ components:
     backgroundColor: "{colors.canvas}"
     textColor: "{colors.ink}"
     typography: "{typography.label}"
-    padding: "6px 12px"
+    padding: "0 19px 8px"
   search:
     backgroundColor: "{colors.paper}"
     textColor: "{colors.ink}"
@@ -131,11 +149,11 @@ components:
     typography: "{typography.thread}"
     padding: "9px 4px"
   prompt:
-    backgroundColor: "{colors.paper}"
-    textColor: "{colors.ink}"
+    backgroundColor: "{colors.prompt}"
+    textColor: "{colors.prompt-ink}"
     typography: "{typography.message}"
     rounded: "{rounded.bubble}"
-    padding: "11px 16px"
+    padding: "11px 14px"
   reply:
     textColor: "{colors.ink}"
     typography: "{typography.message}"
@@ -146,11 +164,11 @@ components:
     rounded: "{rounded.block}"
     padding: "12px 14px"
   composer:
-    backgroundColor: "{colors.surface}"
-    textColor: "{colors.ink}"
+    backgroundColor: "{colors.composer}"
+    textColor: "{colors.composer-ink}"
     typography: "{typography.input}"
     rounded: "{rounded.composer}"
-    padding: "3px 4px"
+    padding: "2px"
   read-only:
     backgroundColor: "{colors.paper}"
     textColor: "{colors.secondary}"
@@ -163,9 +181,9 @@ components:
 
 **Creative North Star: "The Codex Conversation"**
 
-The transcript leads. A gray prompt sits on the right and the reply starts at the left margin. Readers can select a paragraph, open a diff and copy code without losing the surrounding explanation.
+The transcript leads. A blue prompt sits on the right and the reply starts at the left margin. Readers can select a paragraph, open a diff and copy code without losing the surrounding explanation.
 
-The centered title keeps the Mac in view. The bottom edge holds either a two-row composer or a short explanation of view-only access. Both keep refresh within reach.
+The conversation header places the Mac and project beneath a left-aligned title. The bottom edge holds either a two-row composer or a short explanation of view-only access. Both keep refresh within reach.
 
 **Key Characteristics:**
 
@@ -179,13 +197,13 @@ Follow system appearance. The light tokens and their `-dark` counterparts map to
 
 ### Primary
 
-- **Action and action ink** provide the strongest contrast for pairing, sending and the copy confirmation. Disabled send uses a gray fill.
+- **Action and action ink** provide the strongest contrast for pairing and the copy confirmation. Match the Mac prompt, input, focus ring and blue Send control in both appearances. Disabled send uses a gray fill.
 - **Addition and danger** distinguish inserted and removed lines. Danger also marks errors and destructive actions.
 
 ### Neutral
 
 - **Canvas and surface** coincide in light mode. Charcoal surfaces lift controls and menus above the dark canvas.
-- **Paper** groups prompts, code, search and view-only status. **Tint** marks a pressed menu item.
+- **Paper** groups code, search and view-only status. **Tint** marks a pressed menu item.
 - **Ink** carries the conversation. **Secondary** recedes for subtitles, hints and tools. **Line** separates rows and frames code.
 
 **The Diff Rule.** Keep the signs on changed lines and counts so the diff remains readable without color.
@@ -197,7 +215,7 @@ Use the platform text face with native language fallback. Use Menlo on iOS and m
 ### Hierarchy
 
 - The Veil title and pairing heading identify entry screens. Centered navigation labels share their weight with Mac names.
-- Messages have more leading than the composer. Use semibold for emphasis and the larger heading style for the first two Markdown levels.
+- Messages and the composer share a 24-unit line height. Use semibold for emphasis and the larger heading style for the first two Markdown levels.
 - Use medium text for conversation titles, regular body text for instructions, meta for draft previews and small for the Mac subtitle.
 - Inline code runs at 15. Fenced code uses a tighter line height. The selectable fingerprint uses 22 with 2 units of tracking.
 
@@ -209,18 +227,19 @@ Anchor the composer below the scrolling list. Its field grows from 48 to 144 uni
 
 ## Elevation & Depth
 
-**Glass and shadows.** Use glass for raised navigation controls, action buttons, the composer and bottom menus. On iOS 26 and later, use native glass for interactive titles, scanner controls, search and pairing fields. Keep Clear and Paste on the same glass surface as their text field. Keep the conversation itself on the plain canvas. When glass is unavailable, use solid surfaces and restore the soft shadow on the composer and raised circular controls. Use SwiftUI bottom sheets on iOS. Fit short menus to their contents and let model lists expand from medium to large. Keep the primary action below the scrolling list. Fallback menus fade over a 30% black scrim. Pairing opens directly on first use and on the navigation stack for additional devices.
+**Glass and shadows.** Use glass for raised navigation controls, action buttons, the composer and bottom menus. On iOS 26 and later, use native glass for the Mac switcher, scanner controls, search and pairing fields. Keep Clear and Paste on the same glass surface as their text field. Keep the conversation itself on the plain canvas. When glass is unavailable, use solid surfaces and restore the soft shadow on the composer and raised circular controls. Use SwiftUI bottom sheets on iOS. Fit short menus to their contents and let model lists expand from medium to large. Keep the primary action below the scrolling list. Fallback menus fade over a 30% black scrim. Pairing opens directly on first use and on the navigation stack for additional devices.
 
 **The Open Reply Rule.** Set the assistant's answer directly on the canvas. Give a code block its own boundary only around the disclosure and its contents.
 
 ## Shapes
 
-Use hairlines between device rows and above the composer tools. Use a one-unit outline for code and the composer. Give iOS glass toolbar buttons a 48-point square host and draw their icons on a 20-point grid. Let the SwiftUI button handle presses and accessibility. Keep the 34-unit fallback navigation circle and the 31-unit send circle inside targets of at least 44 on iOS and 48 on Android.
+Use hairlines between device rows. Use a one-unit outline for code and the composer. Set the toolbar 19 units inside each safe edge with 11 units between the title and controls. Render 22-unit icons in 44-point circles on iOS and 48-unit circles on Android. Use the same ink for all enabled toolbar icons, including Filter. Use light ink over the camera. Draw paths at their final size with a 2-unit stroke, round caps and round joins. Outline circles and capsules with the same 0.5-unit rim. Use a capsule of the same height for labeled controls or paired actions. Give Refresh and More separate 49-unit targets in the conversation capsule. Keep SwiftUI hit testing and accessibility on native glass. Keep the 34-unit send circle inside a target of at least 44 on iOS and 48 on Android.
 
 ## Components
 
 - **Project actions.** For authorized Macs, place New conversation first inside an expanded project, including an empty one. Show the project name, supervised mode and model choices in the sheet. Keep Create below the scrollable options and let the Mac supply the title.
-- **Live conversations.** Show the project, Mac and sync state under the title. Tap the title or the model in the composer to see model options and quota. Keep activity groups separate by turn and give plan steps, notices, switches and failures distinct treatments. While the user reads history, preserve the scroll position and offer a shortcut to new messages.
+- **Conversation menu.** Open More at the top right of the conversation. Align the 250-unit glass menu with the top and right edges of the capsule. Start with New thread. Group Pin, Rename, Copy thread ID and Archive under the current title. Finish with Subagents, Changes and Files. Draw each outline at 22 units with a 1.75-unit stroke. Reserve red for Archive. Require the Mac management grant to change conversations and scope detail views to loaded messages.
+- **Live conversations.** Keep the 15/20 semibold title on one line directly on the canvas and fade its trailing edge. Set the Mac name and project name in 12/16 secondary text on the next line, separated by a middle dot. Let the Mac name truncate first. Replace that line with a warning while reconnecting. Keep the title static. Tap the model below the input to see model options and quota. Keep activity groups separate by turn and give plan steps, notices, switches and failures distinct treatments. While the user reads history, preserve the scroll position and offer a shortcut to new messages.
 
 - **Navigation and lists.** One paired Mac opens Conversations directly on first load. With several, show the Mac list first and enable switching from the Conversations subtitle. Back returns to device management. Use 78-unit minimum Mac rows and conversation rows with 44-unit iOS and 48-unit Android minimum targets. Use the matching computer illustration with a route badge in the lower right. Show one line of draft text scoped to that Mac and thread.
 - **Connection settings.** Show the Mac and phone illustration above scanning and manual entry. Switch to a small router when editing a connection address. The clipboard marks code entry and the envelope marks a recognized invitation in preview mode. Let the native transport choose routes from the invitation. Keep address overrides behind a disclosure. Use a moving magnifier while reading the fingerprint, a scanning shield while awaiting approval and an amber pulse for errors. Keep the entire fingerprint still, selectable and on one line. Honor Reduce Motion and pause the artwork offscreen.
@@ -228,17 +247,19 @@ Use hairlines between device rows and above the composer tools. Use a one-unit o
 - **Buttons.** Stack the primary scan action above manual entry on the pairing screen. Keep photo selection in the fixed scanner header only, even when camera access is denied. Use a minimum height of 52, reduce opacity when pressed or disabled, and show a spinner while busy.
 - **Scanner.** Extend the camera to all screen edges. Keep controls inside safe areas, with Back and Photos above the central guide and manual entry below it. Stop the sweep for Reduce Motion. Keep the scanner open for another attempt when a code is unrecognized.
 - **Pairing.** Android and Expo Go label the preview action “Check a pairing code”. In the iOS development build, ask people to wait for the fingerprint before approving on the Mac. If it fails to load, offer a retry on the phone and explain how to decline on the Mac. If the build lacks fingerprint support, explain how to decline and update Veil.
-- **Transcript.** For a new writable conversation, center a 123 × 82 spectral folder and the project name above the composer. Shrink the folder to 84 × 56 when the message area is under 400 units tall. Restore the navigation title when the conversation starts. Long pressing a prompt opens selection, copy and draft actions. Cap prompts at 85% of the column inside the gutters. Place Copy, Quote when available, and Share below each reply. Render these actions at 16 units with 30 units between centers. Align the first glyph with the text. Keep adjacent targets separate and preserve the full 44 or 48 units of touch height. Quote appends Markdown to the current draft. Copy shows a check for 1.6 seconds.
-- **Code and diffs.** Label the disclosure with its fence language or the localized fallback. Start collapsed at 13 lines or 1,200 characters. Keep Copy available when collapsed. Derive counts only from diff and patch fences.
-- **Composer.** Darken the outline to secondary on focus in light mode and lighten it in dark mode. Keep the model selector beside the insertion tools and send on the right. Move code to the insert menu on narrow screens. Refresh stays in the conversation menu when a model is shown. Disable empty or oversized submissions. Show a spinner during delivery and retain an unconfirmed draft with a retry action.
-- **View only.** Replace the composer with a lock, scope text and refresh. Keep selection, copy and share available. When reading older messages, show the down arrow in the composer toolbar or the view-only footer so it stays clear of the transcript.
+- **Transcript.** For a new writable conversation, center a 123 × 82 spectral folder and the project name above the composer. Shrink the folder to 84 × 56 when the message area is under 400 units tall. Restore the navigation title when the conversation starts. Long pressing a prompt opens selection, copy and draft actions. Cap prompts at 73% of the column inside the gutters. Tap a clipped prompt or its blue disclosure to expand. Keep the control on the last line when space permits. Respect Reduce Motion. Place Copy, Quote when available, and Share below each final reply. Tap a progress update to show its actions. Render these actions at 16 units with 30 units between centers. Align the first glyph with the text. Keep adjacent targets separate and preserve the full 44 or 48 units of touch height. Quote appends Markdown to the current draft. Copy shows a check for 1.6 seconds.
+- **Activity.** Group consecutive completed commands or image views within one turn. Keep running and failed steps separate. Use a muted outline icon and inline chevron. Indent open rows along a hairline. Load details only on expansion with explicit Mac permission. Offer separate copy actions for the command and output, a wrap toggle and tappable image previews.
+- **Code and diffs.** Label the disclosure with its fence language or the localized fallback. Start all code blocks, plans and activity groups collapsed. Preview about three lines of longer messages. Keep Copy available when collapsed. Derive counts only from diff and patch fences.
+- **Composer.** Place Add, the input and Send on one row. Draw 20-unit icons with rounded 1.75-unit strokes. Below the field, pair the model and permission selectors in matching capsules. Use orange for full access. Show Camera, Photos and Files above Add. Keep Refresh in the top capsule. Accept attachments without text. Show a spinner during delivery and retain an unconfirmed draft with a retry action.
+- **Thinking.** Follow the Mac thinking orb at 18 points and 30 fps. Morph the blue sphere into a dotted V and back every 8.24 seconds. Show the static V when Reduce Motion is enabled.
+- **View only.** Replace the composer with a lock, scope text and refresh. Keep selection, copy and share available. When reading older messages, show the down arrow above the composer or in the view-only footer so it stays clear of the transcript.
 - **Feedback.** Use three quiet placeholder lines while loading. Pair a failure message with a warning symbol and a retry action when available.
 
 ## Do's and Don'ts
 
 ### Do:
 
-- **Do** keep the Mac name under the title and allow the title two lines.
+- **Do** keep the conversation title and its subtitle aligned to the same leading edge.
 - **Do** keep drafts in memory across navigation and show failed drafts in the error color.
 - **Do** give icon buttons localized labels and preserve native touch targets.
 

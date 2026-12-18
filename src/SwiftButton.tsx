@@ -1,6 +1,7 @@
 import { Button, Host, HStack, Label, ProgressView, RNHostView, Text } from '@expo/ui/swift-ui';
 import {
-  accessibilityLabel, buttonBorderShape, buttonStyle, controlSize, disabled, foregroundStyle, frame, tint,
+  accessibilityLabel, buttonStyle, contentShape, controlSize, disabled, foregroundStyle, frame, glassEffect,
+  lineLimit, padding, shapes, tint,
 } from '@expo/ui/swift-ui/modifiers';
 import type { SFSymbol } from 'expo-symbols';
 import type { ReactElement } from 'react';
@@ -25,23 +26,34 @@ export function SwiftButton({ t, label, onPress, symbol, secondary, busy, inacti
   </Host>;
 }
 
-// Give icon-only controls their own square host so the SwiftUI button owns
-// hit testing, VoiceOver and the native press animation.
-export function SwiftToolbarButton({ label, icon, onPress, testID, ink, inactive, busy, caption, camera }: {
+export type SwiftToolbarAction = {
   label: string; icon: ReactElement; onPress: () => void; testID?: string; ink: string;
-  inactive?: boolean; busy?: boolean; caption?: boolean; camera?: boolean;
+  disabled?: boolean; busy?: boolean;
+};
+
+// Size the labels explicitly. SwiftUI's standard glass button padding varies with control size.
+export function SwiftToolbarButton({ actions, width, height, caption, camera }: {
+  actions: SwiftToolbarAction[]; width: number; height: number; caption?: boolean; camera?: boolean;
 }) {
-  const glyph = <RNHostView matchContents>
-    <View collapsable={false} pointerEvents="none">{icon}</View>
-  </RNHostView>;
   return <Host alignment="center" colorScheme={camera ? 'dark' : undefined}
-    fitContents={caption} style={caption ? { minHeight: 44, flexShrink: 1 } : { width: 48, height: 48 }}>
-    <Button testID={testID} onPress={onPress} modifiers={[
-      buttonStyle('glass'), buttonBorderShape(caption ? 'capsule' : 'circle'), controlSize('large'),
-      tint(ink), disabled(!!inactive || !!busy), accessibilityLabel(label),
-    ]}>
-      {busy ? <ProgressView modifiers={[tint(ink), frame({ width: 20, height: 20 })]} /> : caption ?
-        <HStack spacing={7}>{glyph}<Text modifiers={[foregroundStyle(ink)]}>{label}</Text></HStack> : glyph}
-    </Button>
+    fitContents={caption} style={caption ? { height, flexShrink: 1 } : { width: width * actions.length, height }}>
+    <HStack spacing={0} modifiers={[glassEffect({ glass: { variant: 'regular', interactive: true }, shape: 'capsule' })]}>
+      {actions.map(({ label, icon, onPress, testID, ink, disabled: inactive, busy }) => {
+        const content = <HStack spacing={7} modifiers={[
+          ...(caption ? [padding({ horizontal: 16 }), frame({ height })] : [frame({ width, height })]),
+          contentShape(shapes.rectangle()),
+        ]}>
+          {busy ? <ProgressView modifiers={[tint(ink), frame({ width: 22, height: 22 })]} /> :
+            <RNHostView matchContents>
+              <View collapsable={false} pointerEvents="none">{icon}</View>
+            </RNHostView>}
+          {caption && <Text modifiers={[foregroundStyle(ink), lineLimit(1)]}>{label}</Text>}
+        </HStack>;
+        const modifiers = [buttonStyle('plain'), disabled(!!inactive || !!busy), accessibilityLabel(label)];
+        return <Button key={testID ?? label} testID={testID} onPress={onPress} modifiers={modifiers}>
+          {content}
+        </Button>;
+      })}
+    </HStack>
   </Host>;
 }

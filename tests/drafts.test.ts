@@ -39,3 +39,26 @@ test('an unconfirmed send retains its single-turn model for an idempotent retry'
   assert.deepEqual(failed.get(key)?.route, route);
   assert.equal(updateDrafts(failed, { type: 'edit', key, text: 'Different' }).get(key)?.route, undefined);
 });
+
+test('attachments survive text edits, navigation and failed sends, but removal resets the retry ID', () => {
+  const file = { uri: 'file:///example', type: 'text/plain', name: 'notes.txt', size: 6 };
+  const added = updateDrafts(initial, { type: 'files', key, files: [file] });
+  const onlyFile = updateDrafts(added, { type: 'edit', key, text: '' });
+  assert.deepEqual(onlyFile.get(key)?.files, [file]);
+  const pending = updateDrafts(onlyFile, { type: 'send', key, requestId: 'file' });
+  assert.equal(updateDrafts(pending, { type: 'files', key, files: [] }), pending);
+  const failed = updateDrafts(pending, { type: 'failed', key, requestId: 'file' });
+  assert.deepEqual(failed.get(key)?.files, [file]);
+  assert.equal(updateDrafts(failed, { type: 'files', key, files: [] }).has(key), false);
+  const edited = updateDrafts(failed, { type: 'files', key, files: [file, file] });
+  assert.equal(edited.get(key)?.requestId, undefined);
+  assert.equal(updateDrafts(edited, { type: 'sent', key, requestId: 'file' }), edited);
+  assert.equal(updateDrafts(pending, { type: 'sent', key, requestId: 'file' }).has(key), false);
+});
+
+test('invalid attachment sets never replace a valid draft', () => {
+  const file = { uri: 'file:///example', type: 'text/plain', name: 'notes.txt', size: 1 };
+  for (const files of [[{ ...file, size: 0 }], Array(11).fill(file), [file, { ...file, size: 6 * 1024 * 1024 }]]) {
+    assert.equal(updateDrafts(initial, { type: 'files', key, files }), initial);
+  }
+});

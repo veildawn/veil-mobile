@@ -3,9 +3,9 @@ import { interactiveDismissDisabled, presentationDetents, presentationDragIndica
 import { useRef, useState, type ReactNode } from 'react';
 import { useWindowDimensions, View } from 'react-native';
 
-export function SwiftSheet({ children, close, expandable, busy }: {
+export function SwiftSheet({ children, close, expandable, large, busy }: {
   children: (dismiss: (action: () => void) => void) => ReactNode;
-  close: () => void; expandable?: boolean; busy?: boolean;
+  close: () => void; expandable?: boolean; large?: boolean; busy?: boolean;
 }) {
   const { height } = useWindowDimensions();
   const [visible, setVisible] = useState(true);
@@ -24,7 +24,7 @@ export function SwiftSheet({ children, close, expandable, busy }: {
       onDismiss={() => (pending.current ?? close)()}>
       <Group modifiers={[
         presentationDragIndicator('visible'), interactiveDismissDisabled(!!busy),
-        ...(expandable ? [presentationDetents(['medium', 'large'])] : []),
+        ...(expandable ? [presentationDetents(large ? ['large'] : ['medium', 'large'])] : []),
       ]}>
         <RNHostView matchContents={{ vertical: !expandable }}>
           <View style={[{ paddingTop: 15, paddingHorizontal: 12, paddingBottom: 8 },

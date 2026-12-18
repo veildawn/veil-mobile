@@ -47,7 +47,7 @@ export function Glass({ radius, color, material = 'control', style, children }: 
   }
   return <View style={[style, { borderRadius: radius }, !IOSGlass && { backgroundColor: color }]}>
     {IOSGlass && <IOSGlass pointerEvents="none" style={[StyleSheet.absoluteFill, { borderRadius: radius }]}
-      glassEffectStyle="regular" tintColor={material === 'primary' ? color : undefined}
+      glassEffectStyle="regular" tintColor={material === 'primary' ? color : material === 'composer' ? color + '80' : undefined}
       isInteractive={material === 'control'} />}
     {children}
   </View>;

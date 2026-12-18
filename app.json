@@ -3,13 +3,13 @@
     "name": "Veil",
     "slug": "veil-mobile",
     "icon": "./assets/Veil.png",
-    "version": "0.1.2",
+    "version": "0.1.3",
     "scheme": "veil-mobile",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "ios": {
       "bundleIdentifier": "com.veildawn.code.mobile",
-      "buildNumber": "3",
+      "buildNumber": "4",
       "supportsTablet": true,
       "infoPlist": {
         "NSLocalNetworkUsageDescription": "Connect to the Mac you pair in Veil.",
@@ -31,7 +31,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow Veil to scan the pairing QR code shown on your Mac.",
+          "cameraPermission": "Use the camera to take a photo for a message or scan a Mac pairing code.",
           "recordAudioAndroid": false,
           "barcodeScannerEnabled": true,
           "microphonePermission": false
@@ -40,8 +40,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Allow Veil to read the pairing QR code in a photo you select.",
-          "cameraPermission": "Allow Veil to scan the pairing QR code shown on your Mac.",
+          "photosPermission": "Choose a photo to attach to a message or read a pairing code.",
+          "cameraPermission": "Use the camera to take a photo for a message or scan a Mac pairing code.",
           "microphonePermission": false
         }
       ],

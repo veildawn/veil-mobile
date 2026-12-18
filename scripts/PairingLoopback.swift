@@ -56,7 +56,12 @@ private struct EphemeralPhoneVault: PhoneVault {
         defer { try? FileManager.default.removeItem(atPath: path) }
         let socket = path + "/local.sock"
         let reply = "Replay-only reply to the paired phone."
-        let driver = ReplayDriver(script: ReplayScript(turns: [[.message(id: "m1", text: reply)]]))
+        let driver = ReplayDriver(script: ReplayScript(turns: [[
+            .command(id: "step", command: "echo example", approval: false, exitCode: 0, output: "example\n"),
+            .message(id: "m1", text: reply)
+        ]], models: [
+            .init(id: "replay", isDefault: true, efforts: ["low", "high"], defaultEffort: "low")
+        ]))
         var configuration = VeilHost.Configuration(dataDirectory: path, socketPath: socket,
             worktreesRoot: path + "/worktrees", scratchRoot: path + "/scratch",
             drivers: [driver], resolveLoginShell: false, appVersion: "phone-loopback-fixture", probeOnStart: false)
@@ -167,9 +172,9 @@ private struct EphemeralPhoneVault: PhoneVault {
         }
         let permitted = try await thread()
         let other = try await thread()
-        func begin(_ canSend: Bool) async throws -> (MobilePairingWire.Invite, String) {
+        func begin(_ canSend: Bool, all: Bool = false) async throws -> (MobilePairingWire.Invite, String) {
             let response: VPMobileRemoteBeginResponse = try await local.call(.mobileRemoteBegin, VPMobileRemoteBeginRequest.with {
-                $0.threadID = permitted
+                $0.threadID = all ? MobilePairingWire.Grant.allThreads : permitted
                 $0.allowSending = canSend
             })
             let invite = try MobilePairingWire.decodeInvite(response.invite)
@@ -266,6 +271,29 @@ private struct EphemeralPhoneVault: PhoneVault {
                 $0.access = access
             })
         }
+        // Management and sending never imply permission to read private details.
+        let page = try await phone.conversation(hostID: paired.id, threadID: permitted).response
+        guard let step = page.items.first(where: { $0.kind == .command }) else { throw FixtureFailure.badFrame }
+        try require(step.command.command == "echo" && step.command.outputSummary.isEmpty, "summary only")
+        let body = VPItemBodyRequest.with { $0.itemID = step.id; $0.mobileThreadID = permitted }
+        try await probe(invite, key: key, op: .itemBody, payload: body.serializedData())
+        func details(_ enabled: Bool) async throws {
+            let _: VPEmpty = try await local.call(.mobileRemoteSetAccess, VPMobileRemoteSetAccessRequest.with {
+                $0.endpointID = endpoint
+                $0.allowDetails = enabled
+            })
+            _ = try await phone.threads(hostID: paired.id)
+            try require(try await phone.listHosts().first?.grant.canViewDetails == enabled, "detail grant handshake")
+        }
+        try await details(true)
+        let detail = try await phone.activityDetail(hostID: paired.id, threadID: permitted, itemID: step.id)
+        try require(detail.command == "echo example" && detail.text == "example\n", "authorized Shell details")
+        try await probe(invite, key: key, op: .itemBody, payload: VPItemBodyRequest.with {
+            $0.itemID = step.id
+            $0.mobileThreadID = other
+        }.serializedData())
+        try await details(false)
+        try await probe(invite, key: key, op: .itemBody, payload: body.serializedData())
         let previous = try await phone.subscribe(hostID: paired.id, threadID: permitted)
         _ = try await phone.nextUpdate(previous)
         try await change(.readOnly)
@@ -291,6 +319,43 @@ private struct EphemeralPhoneVault: PhoneVault {
         try require(restored?.canSend == true && restored?.canCreate == false && restored?.threadID == permitted,
                     "reconnected phone retained original scope")
         await phone.endThread(live)
+        // Pair a synthetic all-conversation device and explicitly grant management from the Mac.
+        let (_, allCode) = try await begin(true, all: true)
+        async let allRequest = phone.pair(allCode, deviceName: "Fixture Phone")
+        try await decision(true, fingerprint: fingerprint)
+        let all = try await allRequest
+        try require(!all.grant.canManage, "ordinary pairing does not grant management")
+        try await change(.manage)
+        _ = try await phone.threads(hostID: paired.id)
+        try require(try await phone.listHosts().first?.grant.canManage == true, "management after handshake")
+        try await probe(invite, key: key, op: .itemBody, payload: body.serializedData())
+        func manage(_ action: String, _ value: String) async throws {
+            try await phone.manageThread(hostID: paired.id, threadID: other, action: action, value: value,
+                                         requestID: UUID().uuidString)
+        }
+        try await manage("rename", "Mobile example")
+        try await manage("pin", "true")
+        try await manage("mode", "RUNTIME_MODE_AUTO")
+        try await phone.setThreadModel(hostID: paired.id, threadID: other, instance: provider.id, model: "replay",
+                                       requestID: "effort", effort: "high")
+        let changed = try await phone.subscribe(hostID: paired.id, threadID: other)
+        let summary = try await phone.nextUpdate(changed).snapshot.thread
+        try require(summary.title == "Mobile example" && summary.pinned && summary.runtimeMode == .auto,
+                    "confirmed title, pin and mode on a new subscription")
+        try require(summary.selection.options["effort"] == "high", "effort round-trip")
+        await phone.endThread(changed)
+        try await manage("archive", "true")
+        try await manage("archive", "false")
+        let uploads = [VPBlobPutRequest.with {
+            $0.fileName = "notes.txt"; $0.mediaType = "text/plain"; $0.data = Data("hello".utf8)
+        }]
+        for _ in 0..<2 {
+            try await phone.send(hostID: paired.id, threadID: other, text: "", requestID: "file-only", uploads: uploads)
+        }
+        let sent = try await phone.conversation(hostID: paired.id, threadID: other).response
+        let files = sent.items.flatMap(\.attachments)
+        try require(files.count == 1 && files.first?.fileName == "notes.txt" && files.first?.byteSize == 5,
+                    "attachment-only retry delivered once")
         let (_, readOnlyCode) = try await begin(false)
         async let readOnly = phone.pair(readOnlyCode, deviceName: "Fixture Phone")
         try await decision(true, fingerprint: fingerprint)
@@ -314,7 +379,7 @@ private struct EphemeralPhoneVault: PhoneVault {
         let _: VPEmpty = try await local.call(.mobileRemoteStop)
         let stopped = try await status()
         try require(!stopped.running, "local stop")
-        print("Passed: opt-in, fingerprint and approval, denied/reused code, one-thread access, denied admin/other thread, idempotent text/reply, read-only, revoke and stop.")
+        print("Passed: opt-in, fingerprint and approval, denied/reused code, one-thread access, denied admin/other thread, idempotent text/reply, activity details and revocation, management, mode, attachment retry, read-only, revoke and stop.")
     }
 
     private static func probe(_ invite: MobilePairingWire.Invite, key: Data, op: VPOperation, payload: Data) async throws {

@@ -1,7 +1,7 @@
 import { refreshMessages } from './state.ts';
 import type { ConversationPage, VeilMessage, VPItem } from './transport.ts';
 
-type Summary = { selection?: { instanceId: string; model?: string }; workMode?: string; driver?: string; id: string; title?: string; lifecycle?: string; status?: string; pendingRequests?: number };
+type Summary = { pinned?: boolean; selection?: import('./modelCatalog.ts').Selection; workMode?: string; runtimeMode?: string; driver?: string; id: string; title?: string; lifecycle?: string; status?: string; pendingRequests?: number };
 type VPPage = { items?: VPItem[]; hasMoreBefore?: boolean; thread?: Summary };
 type Delta = VPPage & { appends?: { itemId: string; text?: string; replace?: boolean }[] };
 export type Update = { snapshot?: VPPage; delta?: Delta };
@@ -73,6 +73,23 @@ export function applyUpdate(current: Timeline, update: Update, id: string): Time
   return { ...current, messages, thread };
 }
 
+export function isImageView(message: VeilMessage) {
+  const item = message.item;
+  return item?.kind === 'ITEM_KIND_TOOL_CALL' &&
+    ['imageview', 'image_view', 'view_image'].includes(item.toolCall?.tool?.trim().toLowerCase() ?? '');
+}
+
+// Never bury an unfinished or unsuccessful operation in a completed count.
+function sameActivity(a: VeilMessage, b: VeilMessage) {
+  const first = a.item, next = b.item;
+  if (!first || !next || first.turnId !== next.turnId || first.kind !== next.kind ||
+      first.status !== next.status || (first.status && first.status !== 'ITEM_STATUS_COMPLETED')) return false;
+  if (first.kind === 'ITEM_KIND_TOOL_CALL') {
+    return first.toolCall?.tool === next.toolCall?.tool || (isImageView(a) && isImageView(b));
+  }
+  return first.kind !== 'ITEM_KIND_REASONING';
+}
+
 export type TimelineRow = VeilMessage & { activity?: VeilMessage[] };
 
 export function timelineRows(messages: VeilMessage[]): TimelineRow[] {
@@ -94,7 +111,7 @@ export function timelineRows(messages: VeilMessage[]): TimelineRow[] {
         }
         if (message.item?.status === 'ITEM_STATUS_COMPLETED' && !item.textTruncated && !message.text.trim()) continue;
       }
-      if (last?.activity && last.item?.turnId === turn) last.activity.push(message);
+      if (last?.activity && sameActivity(last, message)) last.activity.push(message);
       else rows.push({ ...message, activity: [message] });
     } else if (message.role === 'switch' && turn && last?.role === 'user' && last.item?.turnId === turn) {
       rows.splice(rows.length - 1, 0, message);

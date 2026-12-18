@@ -6,7 +6,7 @@ import { applyUpdate, readPage, type Timeline } from './timeline';
 import { supportsLive } from './transport';
 import { tooLong } from './message';
 import { useSession } from './session';
-import { draftKey, mergeById, refreshMessages } from './state';
+import { draftKey, mergeById, refreshMessages, type DraftFile } from './state';
 import type { ModelRoute, PairedHost, VeilThread } from './transport';
 
 const delays = [350, 650, 1200, 2000, 3500];
@@ -154,18 +154,32 @@ export function useConversation(host: PairedHost, thread: VeilThread) {
     if (canSend) dispatch({ type: 'edit', key, text });
   }, [dispatch, key, canSend]);
 
+  function setFiles(files: DraftFile[]) {
+    if (canSend) dispatch({ type: 'files', key, files });
+  }
+
   async function send() {
-    const text = draft?.text.trim();
-    if (!transport || !canSend || sending || submitted.current || !text || tooLong(text)) return;
+    const files = draft?.files;
+    const text = draft?.text.trim() ?? '';
+    if (!transport || !canSend || sending || submitted.current || (!text && !files?.length) || tooLong(text)) return;
     submitted.current = true;
     const requestId = draft?.requestId ?? newRequestId();
     const chosen = draft?.requestId ? draft.route : model;
     dispatch({ type: 'send', key, requestId, route: chosen });
     try {
-      if (chosen) {
-        if (!transport.sendWithModel || chosen.instanceId !== page.thread?.selection?.instanceId) {
-          throw new Error('Selected instance changed');
-        }
+      if (files?.length || chosen?.effort) {
+        if ((files?.length && !host.canManage) || !transport.sendTurn) throw new Error('Attachments unavailable');
+        const { File } = await import('expo-file-system');
+        const uploads = await Promise.all((files ?? []).map(async ({ name, type, uri, size }) => {
+          const file = new File(uri);
+          if (file.size !== size) throw new Error('Attachment changed');
+          return { name, type, base64: await file.base64() };
+        }));
+        await transport.sendTurn(host.id, thread.id, text, requestId, chosen ? {
+          instanceId: chosen.instanceId, model: chosen.model, ...(chosen.effort ? { effort: chosen.effort } : {}),
+        } : {}, uploads);
+      } else if (chosen) {
+        if (!transport.sendWithModel) throw new Error('Model routing unavailable');
         await transport.sendWithModel(host.id, thread.id, text, requestId, chosen.instanceId, chosen.model);
       } else await transport.send(host.id, thread.id, text, requestId);
       setModel(undefined);
@@ -182,5 +196,11 @@ export function useConversation(host: PairedHost, thread: VeilThread) {
 
   const working = ['THREAD_STATUS_QUEUED', 'THREAD_STATUS_PREPARING', 'THREAD_STATUS_STARTING',
     'THREAD_STATUS_RUNNING'].includes(page.thread?.status ?? '');
-  return { ...page, model: draft?.requestId ? draft.route : model, setModel, live, inactive, reconnecting, working, canSend, draft, edit, send, sending, loading, waiting, failed, refresh, older };
+  const readDetail = useCallback(async (item: string) => {
+    if (!transport?.activityDetail) throw new Error('Unavailable');
+    return JSON.parse(await transport.activityDetail(host.id, thread.id, item));
+  }, [transport, host.id, thread.id]);
+  const detailsAvailable = focused && foreground && !reconnecting && live && !!page.thread &&
+    host.canViewDetails && !!transport?.activityDetail;
+  return { ...page, readDetail: detailsAvailable ? readDetail : undefined, model: draft?.requestId ? draft.route : model, setModel, live, inactive, reconnecting, working, canSend, draft, edit, setFiles, send, sending, loading, waiting, failed, refresh, older };
 }

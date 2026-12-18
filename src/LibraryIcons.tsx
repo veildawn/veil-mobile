@@ -20,7 +20,7 @@ const badges = {
 
 export function hostDetail(host: PairedHost, copy: Copy) {
   const path = host.lastPath ? copy.latestRoute + ' · ' + copy[host.lastPath] : host.mode && copy[host.mode];
-  const permission = host.canSend === false ? copy.readAccess : host.canCreate ? copy.createAccess : copy.pairedMac;
+  const permission = host.canSend === false ? copy.readAccess : host.canManage ? copy.manageAccess : host.canCreate ? copy.createAccess : copy.pairedMac;
   return [path, permission].filter(Boolean).join(' · ');
 }
 
