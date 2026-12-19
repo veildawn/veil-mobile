@@ -139,7 +139,7 @@ function RequestForm({ request, respond }: { request: RuntimeRequest; respond?: 
         accessibilityState={{ disabled }} onPress={() => {
           if (!decision) return;
           if (!confirm) return void send(decision);
-          Alert.alert(copy.confirmDecision, copy.checkDecision, [
+          Alert.alert(copy.confirmDecision, [reviewText(detail), copy.checkDecision].filter(Boolean).join('\n\n'), [
             { text: copy.cancel, style: 'cancel' }, { text: label, style: 'destructive', onPress: () => void send(decision) },
           ]);
         }}

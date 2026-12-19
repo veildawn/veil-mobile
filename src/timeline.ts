@@ -12,8 +12,9 @@ export type Update = { snapshot?: VPPage; delta?: Delta };
 export type Timeline = ConversationPage & { thread?: Summary; requests?: RuntimeRequest[] };
 
 export function blockedReason(thread: Summary | undefined, copy: Copy) {
-  if (thread?.status !== 'THREAD_STATUS_CANNOT_RUN') return;
-  const code = thread.statusError?.code;
+  const code = thread?.statusError?.code;
+  if (thread?.status !== 'THREAD_STATUS_CANNOT_RUN' &&
+      !(thread?.status === 'THREAD_STATUS_FAILED' && code === 'provider.model_unavailable')) return;
   if (code === 'provider.not_logged_in') return copy.signInOnMac;
   return timelineCopy['error.' + code]?.[copy === strings('zh') ? 1 : 0] ?? copy.cannotRun;
 }
@@ -109,6 +110,25 @@ function sameActivity(a: VeilMessage, b: VeilMessage) {
 }
 
 export type TimelineRow = VeilMessage & { activity?: VeilMessage[] };
+
+export type ReadingPosition = { id: string; ordinal?: string; inset: number };
+export type RowLayout = { y: number; height: number };
+export const pageSize = 60; // PhoneTransport.subscribe and threadPage.
+
+export function readingPosition(rows: TimelineRow[], cells: Map<string, RowLayout>, offset: number): ReadingPosition | undefined {
+  const top = Math.max(0, offset);
+  for (const row of rows) {
+    const cell = cells.get(row.id);
+    if (!cell || cell.height <= 0 || cell.y + cell.height <= top) continue;
+    return { id: row.id, ordinal: row.item?.ordinal, inset: top - cell.y };
+  }
+}
+
+export function needsPreviousPage(ordinal?: string, cursor?: string) {
+  if (!ordinal || !cursor) return false;
+  const gap = BigInt(cursor) - BigInt(ordinal);
+  return gap > 0n && gap <= BigInt(pageSize);
+}
 
 export function timelineRows(messages: VeilMessage[]): TimelineRow[] {
   const rows: TimelineRow[] = [];

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { strings } from '../src/copy.ts';
 import { hasLineCounts, patchLines } from '../src/patchLines.ts';
-import { approvalDetails, choiceDetail, choices, decisionFor, initialAnswer, reviewText, selectAnswer, type RuntimeRequest } from '../src/requests.ts';
+import { approvalDetails, choiceDetail, choiceLabel, choices, decisionFor, initialAnswer, reviewText, selectAnswer, type RuntimeRequest } from '../src/requests.ts';
 import { applyUpdate } from '../src/timeline.ts';
 
 const question: RuntimeRequest = {
@@ -62,6 +62,20 @@ test('approval options retain native IDs and only decline sends feedback', () =>
     { kind: 'DECISION_KIND_ACCEPT_FOR_SESSION', optionId: 'session' });
   assert.deepEqual(decisionFor(approval, options[1]!, new Map(), ' note '),
     { kind: 'DECISION_KIND_DECLINE', optionId: 'no', feedback: 'note' });
+});
+
+test('Devin project and global approvals are distinct from session grants', () => {
+  const zh = strings('zh');
+  for (const [id, label, expected] of [
+    ['allow_session', 'Yes, allow `python3` commands (this session)', zh.allowSession],
+    ['allow_always', 'Yes, always allow `python3` commands in `example`', zh.allowThisProject],
+    ['allow_always_global', 'Yes, always allow `python3` commands in all projects', zh.allowAllProjects],
+    ['allow_always', 'Yes, allow edits in /example and memory for this session', zh.allowSession],
+  ] as const) {
+    const option = { ...approval.options![0]!, id, label };
+    assert.equal(choiceLabel(option, approval, zh), expected);
+    assert.equal(decisionFor(approval, option, new Map(), '')?.optionId, id);
+  }
 });
 
 test('one-time approval comes first, unknown provider scopes are preserved and IDs stay intact', () => {

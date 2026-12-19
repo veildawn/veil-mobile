@@ -24,7 +24,7 @@ export function useDisclosure() {
     if (!reduced) LayoutAnimation.configureNext(LayoutAnimation.create(190, 'easeInEaseOut', 'opacity'));
     setOpen(previous => !previous);
   }
-  return { open, toggle };
+  return { open, toggle, anchor };
 }
 
 export function DisclosureArrow({ open, color }: {

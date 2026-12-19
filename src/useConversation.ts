@@ -151,6 +151,10 @@ export function useConversation(host: PairedHost, thread: VeilThread, created: (
     if (!transport) throw new Error('Unavailable');
     return JSON.parse(await transport.activityDetail(host.id, thread.id, item));
   }, [transport, host.id, thread.id]);
+  const previewMedia = useCallback(async (item: string, path: string) => {
+    if (!transport?.mediaPreview) return;
+    return JSON.parse(await transport.mediaPreview(host.id, thread.id, item, path));
+  }, [transport, host.id, thread.id]);
   const readMedia = useCallback((item: string, path: string) => {
     if (!transport) throw new Error('Unavailable');
     const id = newRequestId();
@@ -172,6 +176,7 @@ export function useConversation(host: PairedHost, thread: VeilThread, created: (
     respond: active && canSend && loading !== 'refresh' ? respond : undefined,
     readDetail: detailsAvailable ? readDetail : undefined,
     readMedia: mediaAvailable ? readMedia : undefined,
+    previewMedia: mediaAvailable && transport.mediaPreview ? previewMedia : undefined,
     live, inactive, reconnecting, working,
     canSend, draft, edit, setFiles, setModel, send, sending, loading, failed, refresh, older };
 }

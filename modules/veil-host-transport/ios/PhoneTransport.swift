@@ -162,6 +162,9 @@ private final class NoPresenceRedirect: NSObject, URLSessionTaskDelegate {
 /// The Expo runtime never receives raw identities or the Keychain records.
 /// Relay registration tickets are used only while pairing, never saved or copied to JS.
 actor PhoneTransport {
+    // All calls and subscriptions from this launch share the same marker.
+    // Pairing and grant checks still use the device's persistent identity.
+    private static let launchID = UUID().uuidString
     private let vault: any PhoneVault
     // Macs using the same relay share the phone's identity on one endpoint.
     // Keep different relay configurations independent while browsing the list.
@@ -323,6 +326,26 @@ actor PhoneTransport {
 
     func releaseMedia(_ id: String) {
         if let url = mediaFiles.removeValue(forKey: id) { try? FileManager.default.removeItem(at: url) }
+    }
+
+    func mediaPreview(hostID: String, threadID: String, itemID: String, path: String) async throws -> VPItemBodyResponse {
+        let host = try storedHost(hostID)
+        guard host.grant.permits(threadID), !itemID.isEmpty, !path.isEmpty else { throw PhoneLinkError.denied }
+        let request = VPItemBodyRequest.with {
+            $0.mobileThreadID = threadID
+            $0.itemID = itemID
+            $0.mobileMediaDigest = Data(SHA256.hash(data: Data(path.utf8)))
+            $0.mobileMediaPreview = true
+        }
+        let response: VPItemBodyResponse = try await call(host, VPOperation.itemBody.rawValue, request: request, media: true)
+        // Older hosts can reply with a file chunk. Never pass it to JavaScript.
+        guard try storedHost(hostID).grant == host.grant, response.mediaChunk.isEmpty,
+              response.imageJpeg.count <= 2 << 20, response.mobileMediaDurationMs > 0 else { throw PhoneLinkError.denied }
+        return .with {
+            $0.imageJpeg = response.imageJpeg
+            $0.mediaSize = response.mediaSize
+            $0.mobileMediaDurationMs = response.mobileMediaDurationMs
+        }
     }
 
     func messageMedia(hostID: String, threadID: String, itemID: String, path: String, id: String) async throws -> String {
@@ -498,6 +521,7 @@ actor PhoneTransport {
     private func hello(_ sender: SendStream, _ receiver: RecvStream, host: PhoneHost) async throws -> MobilePairingWire.Grant {
         try await Self.writeFrame(.with { $0.hello = .with {
             $0.version = VPProtocol.current
+            $0.clientInstanceID = Self.launchID
             $0.schemaFingerprint = VPProtocol.schemaFingerprint
         } }, to: sender)
         let first = try await Self.readFrame(from: receiver)

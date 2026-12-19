@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { markdown } from '../src/message.ts';
-import { mediaTarget, splitMedia } from '../src/markdownMedia.ts';
+import { mediaTarget, mediaTime, splitMedia } from '../src/markdownMedia.ts';
 
 function parts(source: string) {
   return markdown(source).flatMap(block => splitMedia('tokens' in block && block.tokens ? block.tokens : [block]));
@@ -38,4 +38,12 @@ test('HTML media attributes are inert, code examples and unrelated links remain 
     '<img src="javascript:x.png"/>', '[source](main.swift)']) {
     assert.ok(parts(text).every(part => 'tokens' in part));
   }
+});
+
+test('media controls handle hour boundaries, invalid clocks, and Apple audio files', () => {
+  assert.equal(mediaTime(59.7), '0:59');
+  assert.equal(mediaTime(3601), '60:01');
+  assert.equal(mediaTime(NaN), '0:00');
+  assert.equal(mediaTime(-1), '0:00');
+  for (const ext of ['aif', 'aiff', 'caf']) assert.equal(mediaTarget('demo.' + ext, '')?.kind, 'audio');
 });

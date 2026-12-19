@@ -157,7 +157,7 @@ export function ModelMenu({ catalog, selection, runtimeMode, canChange, choose, 
     } catch { setFailed(true); }
     finally { locked.current = false; setBusy(false); }
   }
-  return <ModelPicker close={close} busy={busy} loading={!providers}
+  return <ModelPicker runtimeMode={runtimeMode} close={close} busy={busy} loading={!providers}
     reload={reload} choices={choices} item={item} route={route} locked={busy || !canChange}
     setRoute={next => { setDraft(next); setFailed(false); }}
     apply={available ? same ? close : () => void apply() : undefined} failed={failed} />;

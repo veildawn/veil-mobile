@@ -48,8 +48,10 @@ function MessageTable({ rows, cell }: {
   rows: { text: string }[][]; cell: (row: number, column: number) => ReactNode;
 }) {
   const { t, copy } = useUI();
-  const { fontScale } = useWindowDimensions();
-  const [width, setWidth] = useState(0);
+  const { fontScale, width: screen } = useWindowDimensions();
+  // Start at the reading column width so measuring the table doesn't add
+  // another line to the bottom of a newly opened conversation.
+  const [width, setWidth] = useState(() => Math.min(screen, 740) - 2 * 24 - 2);
   const widths = columnWidths(rows, width, fontScale);
   const overflow = width > 0 && widths.reduce((sum, w) => sum + w, 0) > width + 1;
   return <View style={[s.table, { borderColor: t.line }]}>

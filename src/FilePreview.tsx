@@ -13,17 +13,19 @@ function Line({ line }: { line: string }) {
   </Text>;
 }
 
-export function FilePreview({ item, index = 0, proposal = false, listedPaths }: {
-  item?: string; index?: number; proposal?: boolean; listedPaths?: string[];
+export function FilePreview({ item, index, select, proposal = false, listedPaths }: {
+  item?: string; index?: number; select?: (index: number) => void; proposal?: boolean; listedPaths?: string[];
 }) {
   const { t, copy } = useUI();
   const read = useContext(DetailReader);
   const [files, setFiles] = useState<File[]>();
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [selection, setSelection] = useState(index);
+  const [tab, setTab] = useState(0);
+  const selection = index ?? tab;
   const [full, setFull] = useState(false);
   const [showNet, setNet] = useState<boolean>();
+  useEffect(() => setNet(undefined), [selection]);
   useEffect(() => {
     let current = true;
     setFailed(false);
@@ -47,9 +49,9 @@ export function FilePreview({ item, index = 0, proposal = false, listedPaths }: 
   const truncated = net ? file.turnFile?.bodyOmitted : file.truncated;
   const title = proposal ? copy.editPreview : copy.editRecord;
   const tabs = <>
-    {files.length > 1 && <ScrollView horizontal style={s.tabs} contentContainerStyle={s.tabRow}>
+    {files.length > 1 && (full || !select) && <ScrollView horizontal style={s.tabs} contentContainerStyle={s.tabRow}>
       {files.map((entry, i) => <Pressable key={i} accessibilityRole="button" accessibilityState={{ selected: selection === i }}
-        onPress={() => { setSelection(i); setNet(undefined); }}
+        onPress={() => (select ?? setTab)(i)}
         style={[s.tab, { backgroundColor: selection === i ? t.tint : t.shell }]}>
         <Text style={[shared.small, { color: t.ink }]}>{reviewText(entry.path || String(i + 1))}</Text>
       </Pressable>)}

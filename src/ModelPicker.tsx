@@ -12,14 +12,14 @@ import type { ModelRoute } from './transport';
 
 type Props = {
   busy: boolean; loading: boolean; close: () => void; reload: () => void; failed: boolean;
-  choices: Choice[]; item?: Choice; route?: ModelRoute; apply?: () => void;
+  runtimeMode?: string; choices: Choice[]; item?: Choice; route?: ModelRoute; apply?: () => void;
   setRoute: (route: ModelRoute) => void; locked: boolean;
 };
 
 type Section = ReturnType<typeof modelSections>[number];
 
 export function ModelPicker({ busy, loading, close, reload, choices, item, route, setRoute, locked,
-  apply, failed }: Props) {
+  apply, failed, runtimeMode }: Props) {
   const { copy, t } = useUI();
   const [query, search] = useState('');
   const [browse, setBrowse] = useState<string>();
@@ -32,6 +32,8 @@ export function ModelPicker({ busy, loading, close, reload, choices, item, route
   const accounts = useMemo(() => pickerAccounts(sections, copy), [sections, copy]);
   const selected = accounts.find(a => a.provider.id === route?.instanceId);
   const account = browse === '' ? undefined : accounts.find(a => a.provider.id === browse) ?? selected;
+  const modes = account?.provider.capabilities?.permissionModes;
+  const incompatible = !locked && runtimeMode && modes?.length && !modes.includes(runtimeMode);
   const searching = !!query.trim();
   const mixed = searching || !account;
   const results = filterModels(sections, query, account?.provider.id);
@@ -131,6 +133,7 @@ export function ModelPicker({ busy, loading, close, reload, choices, item, route
     header={header} close={dismiss} footer={footer}>
     {loading ? <LoadingRows /> : !item || !route ? <Notice message={copy.noModels} retry={reload} /> :
       <>
+        {!!incompatible && !searching && <Notice message={copy.incompatibleMode} />}
         {failed && <Notice message={copy.modelFailed} retry={reload} />}
         <View style={[shared.bar, s.searchRow]}>
           <View style={[shared.bar, shared.flex, s.search, { backgroundColor: t.paper }]}>

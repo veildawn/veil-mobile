@@ -87,7 +87,7 @@ function threadRefreshDelay({ threads }: Library) {
 
 export function Hosts({ navigation }: Page<'Hosts'>) {
   const { t, copy } = useUI();
-  const { transport, hosts, setHosts, dispatch, lastModels } = useSession();
+  const { transport, hosts, setHosts, dispatch, lastModels, positions } = useSession();
   const [selected, setSelected] = useState<PairedHost>();
   const firstLoad = useRef(true);
   const load = useCallback(() => transport?.listHosts(), [transport]);
@@ -108,6 +108,7 @@ export function Hosts({ navigation }: Page<'Hosts'>) {
       { text: copy.forget, style: 'destructive', onPress: () => {
         void transport.forget(host.id).then(() => {
           lastModels.delete(host.id);
+          for (const key of positions.keys()) if (JSON.parse(key)[0] === host.id) positions.delete(key);
           dispatch({ type: 'forget', hostId: host.id });
           setHosts(current => current.filter(item => item.id !== host.id));
           reload();

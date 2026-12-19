@@ -80,6 +80,13 @@ export function choiceLabel(choice: Choice, request: RuntimeRequest, copy: Copy)
     if (request.kind === 'REQUEST_KIND_BROWSER_HANDOFF') return copy.handoffDone;
     if (request.kind === 'REQUEST_KIND_SURFACE_ACCESS') return copy.allowProject;
   }
+  // ACP maps persistent options to the same kind as session options.
+  if (choice.kind === 'DECISION_KIND_ACCEPT_FOR_SESSION') {
+    if (choice.id === 'allow_always_global') return copy.allowAllProjects;
+    if (choice.id === 'allow_always' && /^Yes, always allow .+ in `[^`]+`$/.test(choice.label ?? '')) {
+      return copy.allowThisProject;
+    }
+  }
   return copy[decisionLabels[choice.kind]];
 }
 

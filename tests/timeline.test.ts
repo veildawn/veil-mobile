@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { watchAccess, watchConversation } from '../src/live.ts';
-import { applyUpdate, readPage, timelineRows, type Timeline } from '../src/timeline.ts';
+import { applyUpdate, needsPreviousPage, readingPosition, readPage, timelineRows, type Timeline, type TimelineRow } from '../src/timeline.ts';
 import type { VeilHostTransport, VPItem } from '../src/transport.ts';
 
 test('permission changes reconnect only the selected host and late grants are ignored', async () => {
@@ -132,4 +132,20 @@ test('group only successive completed operations of one type and keep live and f
   assert.deepEqual(timelineRows(page.messages).map(row => row.activity?.map(m => m.id)),
     [['1', '2'], ['3', '4', '5'], ['6'], ['7'], ['8'], ['9'], ['10']]);
   assert.equal(page.messages.length, 10);
+});
+
+test('the reading anchor follows a visible row across pagination and keeps the header reachable', () => {
+  const rows: TimelineRow[] = ['a', 'b'].map(id => ({ id, text: '', role: 'assistant' }));
+  const cells = new Map([['a', { y: 50, height: 70 }], ['b', { y: 120, height: 60 }]]);
+  assert.equal(readingPosition(rows, cells, -20)?.inset, -50);
+  assert.equal(readingPosition(rows, cells, 120)?.id, 'b');
+  const anchor = readingPosition(rows, cells, 150)!;
+  assert.equal(anchor.inset, 30);
+  cells.set('b', { y: 820, height: 60 });
+  assert.equal(readingPosition(rows, cells, 850)?.id, anchor.id);
+  assert.equal(needsPreviousPage('9007199254740992', '9007199254740993'), true);
+  assert.equal(needsPreviousPage('1', '61'), true);
+  assert.equal(needsPreviousPage('1', '62'), false);
+  assert.equal(needsPreviousPage('100', '60'), false);
+  assert.equal(needsPreviousPage('1'), false);
 });

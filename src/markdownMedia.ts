@@ -20,10 +20,15 @@ export function mediaTarget(href: string, label: string, hint?: Media['kind']): 
   if (!remote && (!path || /[:\\\u0000-\u001f]/.test(path) || path.startsWith('//') ||
     path.startsWith('~/') || path.split('/').includes('..'))) return;
   const kind = /\.(mp4|m4v|mov|webm|mkv)$/i.test(path) ? 'video' :
-    /\.(mp3|m4a|wav|aac|flac|ogg|opus)$/i.test(path) ? 'audio' :
+    /\.(mp3|m4a|wav|aac|aif|aiff|caf|flac|ogg|opus)$/i.test(path) ? 'audio' :
     /\.(png|jpe?g|gif|webp|bmp|heic|heif|avif|tiff?)$/i.test(path) ? 'image' : remote ? hint : undefined;
   if (!kind) return;
   return { kind, remote, target: remote ? href : path, label: label.trim() || path.split('/').at(-1) || '' };
+}
+
+export function mediaTime(seconds: number) {
+  const value = Number.isFinite(seconds) ? Math.floor(Math.max(0, seconds)) : 0;
+  return Math.floor(value / 60) + ':' + String(value % 60).padStart(2, '0');
 }
 
 type Part = { tokens: Token[] } | { media: Media };

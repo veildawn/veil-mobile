@@ -11,6 +11,7 @@ import { Conversation } from './Conversation';
 import { Hosts, Threads } from './Library';
 import { strings } from './copy';
 import { hostTransport } from './native-transport';
+import type { ReadingPosition } from './timeline';
 import { SessionContext, type Routes } from './session';
 import { type Drafts, updateDrafts } from './state';
 import { theme } from './theme';
@@ -30,8 +31,9 @@ export function VeilMobile({ transport }: { transport: VeilHostTransport | null 
   const [hosts, setHosts] = useState<PairedHost[]>([]);
   const [drafts, dispatch] = useReducer(updateDrafts, new Map() as Drafts);
   const [lastModels] = useState(() => new Map<string, ModelRoute>());
-  const session = useMemo(() => ({ hosts, setHosts, transport, drafts, dispatch, lastModels }),
-    [hosts, transport, drafts, lastModels]);
+  const [positions] = useState(() => new Map<string, ReadingPosition>());
+  const session = useMemo(() => ({ hosts, setHosts, transport, drafts, dispatch, lastModels, positions }),
+    [hosts, transport, drafts, lastModels, positions]);
   const base = scheme === 'dark' ? DarkTheme : DefaultTheme;
   const navTheme = useMemo(() => ({
     ...base, colors: { ...base.colors, background: t.canvas, card: t.canvas, text: t.ink, primary: t.accent },

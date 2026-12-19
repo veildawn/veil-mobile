@@ -9,6 +9,7 @@ import { agentSwitch } from './agentSwitch';
 import { isImageView } from './timeline';
 import { FilePreview } from './FilePreview';
 import { useState } from 'react';
+import { reviewText } from './requests';
 import { ThinkingOrb } from './ThinkingOrb';
 import type { VeilMessage } from './transport';
 
@@ -148,33 +149,40 @@ export function ActivityStep({ message }: { message: VeilMessage }) {
     ? ['book' as const, copy.readTarget] : descriptor(message, copy);
   const detail = details(message, copy);
   const [selected, setSelected] = useState<number>();
+  const { anchor } = useDisclosure();
+  const filesOnly = !!message.item?.fileChanges?.length && !detail &&
+    (!message.item.status || message.item.status === 'ITEM_STATUS_COMPLETED');
   const inline = !!detail && detail.length <= 36 && !detail.includes('\n');
   return <View style={s.step}>
-    <View style={shared.bar}>
+    {!filesOnly && <View style={shared.bar}>
       <Icon name={icon} size={16} color={t.secondary} />
       <Text selectable style={[shared.flex, shared.meta, { color: t.secondary }]}>
         <Text style={[s.strong, { color: t.ink }]}>{label}</Text>
         {inline && <Text style={message.item?.command ? shared.mono : undefined}>{'  ' + detail}</Text>}
       </Text>
       <Outcome message={message} />
-    </View>
+    </View>}
     {!inline && !!detail && <Text selectable style={[s.indent, shared.meta, message.item?.command && shared.mono, { color: t.secondary }]}>
       {detail}
     </Text>}
     {message.item?.fileChanges?.map((file, i) => <Pressable key={i} accessibilityRole="button"
       accessibilityState={{ expanded: selected === i }} testID={'file-preview-' + message.id + '-' + i}
-      onPress={() => setSelected(previous => previous === i ? undefined : i)}
-      style={[shared.bar, s.indent, { minHeight: target }]}>
+      onPress={event => {
+        anchor(event.nativeEvent.pageY);
+        setSelected(previous => previous === i ? undefined : i);
+      }}
+      style={[shared.bar, !filesOnly && s.indent, { minHeight: target }]}>
       <Text style={[shared.small, { color: t.secondary }]}>{file.kind === 'FILE_CHANGE_KIND_ADD' ? copy.addedFile :
         file.kind === 'FILE_CHANGE_KIND_DELETE' ? copy.deletedFile : file.kind === 'FILE_CHANGE_KIND_MOVE' ?
           copy.movedFile : copy.editedFile}</Text>
-      <Text style={[shared.flex, shared.meta, { color: t.ink }]}>{[file.movedFrom, file.path].filter(Boolean).join(' → ')}</Text>
+      <Text style={[shared.flex, shared.meta, { color: t.ink }]}>{reviewText([file.movedFrom, file.path].filter(Boolean).join(' → '))}</Text>
       {hasLineCounts(file) && <Text style={[shared.small, { color: t.addition }]}>+{file.additions ?? 0}
         <Text style={{ color: t.danger }}>  −{file.deletions ?? 0}</Text>
       </Text>}
       <DisclosureArrow open={selected === i} color={t.secondary} />
     </Pressable>)}
-    {selected != null && <FilePreview key={selected + '-' + message.item?.status} item={message.id} index={selected}
+    {selected != null && <FilePreview key={message.item?.status} item={message.id} index={selected}
+      select={setSelected}
       listedPaths={message.item?.fileChanges?.map(file => file.path ?? '')}
       proposal={message.item?.status === 'ITEM_STATUS_IN_PROGRESS'} />}
     <MessageExtras message={message} />

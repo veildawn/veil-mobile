@@ -89,6 +89,7 @@ export type ThreadAction = 'pin' | 'archive' | 'rename' | 'mode';
 export type Upload = { name: string; type: string; base64: string };
 
 export interface LibraryTransport extends LiveTransport {
+  mediaPreview?(host: string, thread: string, item: string, path: string): Promise<string>;
   messageMedia(host: string, thread: string, item: string, path: string, id: string): Promise<string>;
   releaseMedia(id: string): Promise<void>;
   activityDetail(host: string, thread: string, item: string): Promise<string>;

@@ -18,6 +18,8 @@ function tool(tool: string, status = 'ITEM_STATUS_COMPLETED') {
 test('summarize only the data supplied by the mobile host', () => {
   assert.deepEqual(activitySummary(tool('Read'), 2, zh), { icon: 'book', label: '已读取文件 2 次' });
   assert.deepEqual(activitySummary(tool('read_file'), 1, en), { icon: 'book', label: 'Read a file' });
+  assert.equal(activitySummary(tool('Read ingest/orders.py'), 1, zh)?.label, '已读取 ingest/orders.py');
+  assert.equal(activitySummary(tool('Read ../outside/orders.py'), 1, zh)?.label, '已读取 orders.py');
   assert.equal(activitySummary(tool('Reading /Users/person/project/notes.md'), 1, zh)?.label, '已读取 notes.md');
   assert.equal(activitySummary(tool('Grep'), 1, zh)?.label, '已搜索代码');
   assert.equal(activitySummary(tool('Searching for foo.*bar'), 1, zh)?.label, '已搜索代码 foo.*bar');
@@ -79,6 +81,9 @@ test('failed test runs are labeled as tests without claiming success', () => {
 test('interrupted and signed-out agents show localized advice, cleared when the thread is running', () => {
   const thread = { id: 'a', status: 'THREAD_STATUS_CANNOT_RUN', statusError: { code: 'provider.not_logged_in' } };
   assert.equal(blockedReason(thread, zh), zh.signInOnMac);
+  const unavailable = { id: 'a', status: 'THREAD_STATUS_FAILED', statusError: { code: 'provider.model_unavailable' } };
+  assert.match(blockedReason(unavailable, zh)!, /换一个模型/);
+  assert.equal(blockedReason({ ...unavailable, status: 'THREAD_STATUS_RUNNING' }, zh), undefined);
   assert.equal(blockedReason({ ...thread, status: 'THREAD_STATUS_RUNNING' }, zh), undefined);
   assert.equal(blockedReason({ ...thread, statusError: undefined }, en), en.cannotRun);
   const notice = (code: string) => activity({ kind: 'ITEM_KIND_NOTICE', notice: { code } });

@@ -11,14 +11,16 @@ import {
 import { choicesFor, composerModel, modelEffort, newThreadModel, selectRoute, supervised } from './modelCatalog';
 import { EffortOptions, OptionsOverlay, type ComposerPopup } from './ModelOptions';
 import { ModelMenu, useProviders, useQuota } from './Models';
+import type { CellRendererProps } from '@react-native/virtualized-lists';
+import { draftKey } from './state';
 import { useSession } from './session';
 import { Composer } from './Composer';
 import { addDraftQuote, appendToDraft, splitDraft } from './message';
 import { MessageBody } from './MessageBody';
 import type { Page } from './session';
-import { blockedReason, timelineRows, type TimelineRow } from './timeline';
+import { blockedReason, needsPreviousPage, pageSize, readingPosition, timelineRows, type RowLayout, type TimelineRow } from './timeline';
 import { Glass } from './Glass';
-import { MediaReader } from './MessageMedia';
+import { MediaReader, PreviewReader } from './MessageMedia';
 import { DetailReader } from './ActivityDetail';
 import { DisclosureProvider } from './Disclosure';
 import { ActivityStep, MessageExtras, transcriptLine } from './Activity';
@@ -69,7 +71,7 @@ function ConversationTitle({ title, mac, project, signal }: {
 export function Conversation({ navigation, route }: Page<'Conversation'>) {
   const { t, copy } = useUI();
   const { thread } = route.params;
-  const { transport, hosts, lastModels } = useSession();
+  const { transport, hosts, lastModels, positions } = useSession();
   const host = hosts.find(item => item.id === route.params.host.id) ?? route.params.host;
   const composing = !thread.id;
   const chat = useConversation(host, thread, created => {
@@ -125,6 +127,21 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
     changes: messages.filter(m => m.item?.fileChanges?.length),
     files: messages.filter(m => m.item?.attachments?.length),
   }), [messages]);
+  // Save a row and its inset, never the transcript or an absolute scroll offset.
+  const positionKey = draftKey(host.id, thread.id);
+  const saved = useRef(positions.get(positionKey));
+  const [positioned, setPositioned] = useState(composing);
+  const cells = useRef(new Map<string, RowLayout>());
+  const Cell = useCallback(({ children, style, onLayout, onFocusCapture, item }: CellRendererProps<TimelineRow>) =>
+    <View style={style} onFocusCapture={onFocusCapture} onLayout={event => {
+      cells.current.set(item.id, event.nativeEvent.layout);
+      onLayout?.(event);
+    }}>{children}</View>, []);
+  // Fetch at most one preceding page on return, before presenting any rows.
+  const restoreOlder = !positioned && !failed && needsPreviousPage(saved.current?.ordinal, chat.olderCursor);
+  useEffect(() => {
+    if (restoreOlder && !loading) void chat.older();
+  }, [restoreOlder, loading, chat.older]);
   const [showLatest, setShowLatest] = useState(false);
   const [copied, setCopied] = useState(false);
   const list = useRef<FlatList<TimelineRow>>(null);
@@ -148,6 +165,13 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
   useEffect(() => () => { if (frame.current != null) cancelAnimationFrame(frame.current); }, []);
   const viewportView = useRef<ComponentRef<typeof View>>(null);
   const offset = useRef(0);
+  function remember(y: number) {
+    if (!thread.id) return;
+    positions.delete(positionKey);
+    if (follow.current) return;
+    const position = readingPosition(rows, cells.current, y);
+    if (position) positions.set(positionKey, position);
+  }
   const disclosureLimit = useRef<number | null>(null);
   // Reveal the tapped row's contents without scrolling its heading offscreen.
   // Keep the limit through asynchronous detail loads, until scrolling or a new reply.
@@ -161,8 +185,15 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
     if (frame.current != null) return;
     frame.current = requestAnimationFrame(() => {
       frame.current = null;
-      if (!viewport.current || gesture.current) return;
+      if (!viewport.current || !contentHeight.current || gesture.current) return;
       const bottom = Math.max(0, contentHeight.current - viewport.current);
+      if (saved.current) {
+        const { id, inset } = saved.current;
+        const cell = cells.current.get(id);
+        if (cell) disclosureLimit.current = Math.max(0, cell.y + Math.min(inset, cell.height - 1));
+        saved.current = undefined;
+      }
+      setPositioned(true);
       if (follow.current) {
         const next = Math.min(bottom, disclosureLimit.current ?? bottom);
         if (Math.abs(offset.current - next) > 0.5) {
@@ -205,6 +236,7 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
   const reuse = useCallback((text: string) => insert(appendToDraft(currentText.current, text)), [insert]);
 
   function latest(animated = true) {
+    positions.delete(positionKey);
     disclosureLimit.current = null;
     gesture.current = false;
     dragging.current = false;
@@ -311,13 +343,24 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
       {failed && <View style={s.inset}><Notice message={copy.conversationFailed} retry={chat.refresh} /></View>}
       <View ref={viewportView} style={shared.flex} onLayout={({ nativeEvent }) => {
         viewport.current = nativeEvent.layout.height;
-        if (follow.current && messages.length) align();
+        if (follow.current && rows.length && !restoreOlder) align();
       }}>
         <DisclosureProvider anchor={anchorActivity}>
         <MediaReader.Provider value={chat.readMedia}>
-        <FlatList ref={list} data={rows} keyExtractor={message => message.id} style={shared.flex}
+        <PreviewReader.Provider value={chat.previewMedia}>
+        {restoreOlder || (!rows.length && !composing && loading && !failed && !chat.olderCursor) ? <LoadingRows /> :
+        <FlatList ref={list} data={rows} keyExtractor={message => message.id}
+          initialNumToRender={pageSize} CellRendererComponent={Cell}
+          style={[shared.flex, !positioned && rows.length > 0 && { opacity: 0 }]}
           keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
           maintainVisibleContentPosition={maintainPosition} contentContainerStyle={s.timeline}
+          onScrollToTop={() => {
+            // iOS status-bar taps do not produce drag events.
+            disclosureLimit.current = null;
+            gesture.current = dragging.current = false;
+            trackPosition(contentHeight.current - viewport.current, true);
+            remember(0);
+          }}
           onScrollBeginDrag={() => {
             disclosureLimit.current = null;
             dragging.current = true;
@@ -330,9 +373,13 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
           onScrollEndDrag={({ nativeEvent: e }) => {
             gesture.current = false;
             trackPosition(e.contentSize.height - e.layoutMeasurement.height - e.contentOffset.y, true);
+            remember(e.contentOffset.y);
           }}
           onMomentumScrollEnd={({ nativeEvent: e }) => {
-            if (gesture.current) trackPosition(e.contentSize.height - e.layoutMeasurement.height - e.contentOffset.y, true);
+            if (gesture.current) {
+              trackPosition(e.contentSize.height - e.layoutMeasurement.height - e.contentOffset.y, true);
+              remember(e.contentOffset.y);
+            }
             dragging.current = false;
             gesture.current = false;
           }}
@@ -347,13 +394,12 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
           ListHeaderComponent={<View>
             {chat.olderCursor && <Pressable accessibilityRole="button" accessibilityLabel={copy.older} testID="conversation-older"
               style={s.older} disabled={!!loading}
-              onPress={() => { follow.current = false; setShowLatest(true); void chat.older(); }}>
+              onPress={() => { follow.current = false; remember(offset.current); setShowLatest(true); void chat.older(); }}>
               {loading === 'older' ? <ActivityIndicator color={t.secondary} /> :
                 <Icon name="up" color={t.secondary} size={12} />}
               <Text style={[shared.meta, { color: t.secondary }]}>{copy.older}</Text>
             </Pressable>}
           </View>}
-          ListEmptyComponent={!composing && loading && !failed && !chat.olderCursor ? <LoadingRows /> : undefined}
           renderItem={({ item, index }) => <MessageBody message={item}
             interim={item.role === 'assistant' && !!rows[index + 1]?.activity && item.item?.turnId === rows[index + 1]?.item?.turnId}
             quote={canSend && !sending ? quote : undefined}
@@ -363,7 +409,8 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
               row.item?.status === 'ITEM_STATUS_IN_PROGRESS') ? <View style={s.waiting}>
             <ThinkingOrb />
             <Text accessibilityLiveRegion="polite" style={[shared.meta, { color: t.secondary }]}>{chat.live ? copy.working : copy.waitingReply}</Text>
-          </View> : undefined} />
+          </View> : undefined} />}
+        </PreviewReader.Provider>
         </MediaReader.Provider>
         </DisclosureProvider>
         {canSend && showLatest && !unread && !copied && <View style={s.jump}>
@@ -436,7 +483,7 @@ const s = StyleSheet.create({
   project: { maxWidth: '55%' },
   timeline: { paddingHorizontal: 24, paddingTop: 6, paddingBottom: 14 },
   inset: { paddingHorizontal: 16 },
-  jump: { position: 'absolute', bottom: 5, alignSelf: 'center', borderRadius: target / 2, ...shared.shadow },
+  jump: { position: 'absolute', bottom: 5, alignSelf: 'center', borderRadius: target / 2, boxShadow: '0 2px 10px #0002' },
   toast: { position: 'absolute', bottom: 10, alignSelf: 'center', paddingHorizontal: 14, paddingVertical: 8, borderRadius: 20 },
   older: { alignSelf: 'center', flexDirection: 'row', gap: 6, alignItems: 'center', minHeight: target },
   waiting: { flexDirection: 'row', alignItems: 'center', gap: 8, marginVertical: 10 },

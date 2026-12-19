@@ -164,6 +164,9 @@ public final class VeilHostTransportModule: Module {
 
         // ProtoJSON is only the local Swift-to-JS representation. The wire
         // remains the desktop binary VP protocol, including 64-bit ordinals.
+        AsyncFunction("mediaPreview") { (host: String, thread: String, item: String, path: String) async throws -> String in
+            try await link.mediaPreview(hostID: host, threadID: thread, itemID: item, path: path).jsonString()
+        }
         AsyncFunction("messageMedia") { (host: String, thread: String, item: String, path: String, id: String) async throws -> String in
             try await link.messageMedia(hostID: host, threadID: thread, itemID: item, path: path, id: id)
         }

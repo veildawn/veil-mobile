@@ -20,7 +20,12 @@ function target(value: string) {
 
 export function readTarget(name = '') {
   const file = /^(?:read(?: file)?|file|reading|view file)\s+(.+)$/i.exec(name.trim())?.[1];
-  return file && !reads.has(name.toLowerCase().replace(/[ _-]/g, '')) ? target(file) : undefined;
+  if (!file || reads.has(name.toLowerCase().replace(/[ _-]/g, ''))) return;
+  const clean = file.trim().replace(/^[`'"]+|[`'"]+$/g, '');
+  if (clean.startsWith('/') || clean.startsWith('~') || /[:\\]/.test(clean) || clean.split('/').includes('..')) {
+    return target(file);
+  }
+  return clean.replace(/^\.\//, '');
 }
 
 export function toolTitle(name: string | undefined, copy: Copy) {
