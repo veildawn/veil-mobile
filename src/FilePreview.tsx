@@ -7,10 +7,17 @@ import { reviewText } from './requests';
 
 function Line({ line }: { line: string }) {
   const { t } = useUI();
-  const color = line.startsWith('@@') ? t.disclosure : line[0] === '+' ? t.addition : line[0] === '-' ? t.danger : t.ink;
-  return <Text selectable style={[shared.mono, s.code, { color, backgroundColor: color === t.ink ? t.shell : color + '14' }]}>
-    {line || ' '}
-  </Text>;
+  const sign = line[0] === '+' || line[0] === '-' ? line[0] : undefined;
+  const color = line.startsWith('@@') ? t.disclosure : sign === '+' ? t.addition : sign === '-' ? t.danger : t.ink;
+  // Keep wrapped code aligned. A continuation must never look like a new edit.
+  return <View style={[s.line, { backgroundColor: color === t.ink ? t.shell : color + '14' }]}>
+    <View style={[s.gutter, sign && { backgroundColor: color + '12' }]}>
+      {sign && <Text accessible={false} style={[shared.mono, s.code, { color }]}>{sign}</Text>}
+    </View>
+    <Text selectable accessibilityLabel={line} style={[shared.mono, shared.flex, s.code, s.source, { color }]}>
+      {(sign ? line.slice(1) : line) || ' '}
+    </Text>
+  </View>;
 }
 
 export function FilePreview({ item, index, select, proposal = false, listedPaths }: {
@@ -57,18 +64,19 @@ export function FilePreview({ item, index, select, proposal = false, listedPaths
       </Pressable>)}
     </ScrollView>}
     {(full || net || !listed) && <View style={[shared.bar, s.caption]}>
-      <Text numberOfLines={2} ellipsizeMode="middle" style={[shared.flex, shared.meta, { color: t.ink }]}>
+      <Icon name="file" size={16} color={t.secondary} />
+      <Text selectable numberOfLines={2} ellipsizeMode="middle" style={[shared.flex, shared.meta, { color: t.ink }]}>
         {reviewText(file.path ?? '')}
       </Text>
       {net && file.turnFile && hasLineCounts(file.turnFile) && <Text style={[shared.small, { color: t.addition }]}>+{file.turnFile?.additions ?? 0}
         <Text style={{ color: t.danger }}>  −{file.turnFile?.deletions ?? 0}</Text>
       </Text>}
     </View>}
-    {!proposal && file.turnFile ? <View style={s.tabRow}>
+    {!proposal && file.turnFile ? <View style={[s.switcher, { backgroundColor: t.tint }]}>
       {[title, copy.netDiff].map((label, i) => <Pressable key={label} accessibilityRole="button"
         accessibilityState={{ selected: net === !!i }} onPress={() => setNet(!!i)}
-        style={[s.tab, { backgroundColor: net === !!i ? t.tint : t.shell }]}>
-        <Text style={[shared.small, { color: net === !!i ? t.ink : t.secondary }]}>{label}</Text>
+        style={({ pressed }) => [s.segment, net === !!i && { backgroundColor: t.surface }, pressed && { opacity: 0.6 }]}>
+        <Text style={[shared.small, { color: net === !!i ? t.ink : t.secondary, fontWeight: net === !!i ? '600' : '400' }]}>{label}</Text>
       </Pressable>)}
     </View> : <Text style={[s.caption, shared.small, { color: t.secondary }]}>{title}</Text>}
     {(truncated || !lines.length) && <Text style={[s.caption, shared.small, { color: t.warning }]}>
@@ -97,6 +105,11 @@ const s = StyleSheet.create({
   tabRow: { flexDirection: 'row', gap: 5, padding: 6 },
   tab: { minHeight: target, justifyContent: 'center', paddingHorizontal: 10, borderRadius: 10 },
   caption: { paddingHorizontal: 12, paddingVertical: 4 },
-  code: { paddingHorizontal: 10, paddingVertical: 2, fontSize: 13, lineHeight: 19 },
+  switcher: { flexDirection: 'row', padding: 3, borderRadius: 12, marginVertical: 8, marginHorizontal: 8 },
+  segment: { flex: 1, alignItems: 'center', justifyContent: 'center', minHeight: target - 6, borderRadius: 9 },
+  line: { flexDirection: 'row' },
+  gutter: { width: 24, alignItems: 'center' },
+  code: { paddingVertical: 2, fontSize: 13, lineHeight: 19 },
+  source: { paddingHorizontal: 7 },
   open: { justifyContent: 'center', minHeight: target },
 });
