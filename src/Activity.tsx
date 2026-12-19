@@ -70,12 +70,22 @@ function sizeLabel(bytes: string) {
 
 export function MessageExtras({ message }: { message: VeilMessage }) {
   const { copy, t } = useUI();
+  const { open: expanded, toggle } = useDisclosure();
+  const attachments = message.item?.attachments ?? [];
+  const foldable = message.role === 'user' && attachments.length > 4;
+  const shown = foldable && !expanded ? attachments.slice(0, 3) : attachments;
   return <>
-    {message.item?.attachments?.map((file, index) => <View key={index} style={[shared.bar, s.extra]}>
+    {shown.map((file, index) => <View key={index} style={[shared.bar, s.extra]}>
       <Icon name="file" size={16} color={t.secondary} />
       <Text style={[shared.meta, { color: t.ink, flexShrink: 1 }]} numberOfLines={2}>{file.fileName || copy.attachment}</Text>
       {file.byteSize && <Text style={[shared.small, { color: t.secondary }]}>{sizeLabel(file.byteSize)}</Text>}
     </View>)}
+    {foldable && <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={toggle}
+      style={({ pressed }) => [s.extraToggle, { backgroundColor: t.paper, opacity: pressed ? 0.65 : 1 }]}>
+      <Text style={[shared.small, { color: t.secondary }]}>{
+        expanded ? copy.collapse : copy.moreAttachments.replace('{n}', String(attachments.length - shown.length))
+      }</Text>
+    </Pressable>}
     {message.item?.historyAnswers?.map((pair, index) => <View key={index} style={s.extra}>
       <Text selectable style={[shared.meta, { color: t.secondary }]}>{pair.question}</Text>
       <Text selectable style={[shared.meta, s.strong, { color: t.ink }]}>{pair.answer}</Text>
@@ -234,6 +244,7 @@ const s = StyleSheet.create({
   step: { gap: 4 },
   strong: { fontWeight: '600', fontSize: 15 },
   extra: { marginVertical: 4, gap: 5 },
+  extraToggle: { alignSelf: 'flex-start', borderRadius: 8, paddingHorizontal: 9, paddingVertical: 5, marginVertical: 4 },
   event: { paddingVertical: 10 },
   indent: { marginLeft: 26 },
 });
