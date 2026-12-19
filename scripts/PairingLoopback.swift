@@ -67,6 +67,9 @@ private struct EphemeralPhoneVault: PhoneVault {
         let requests = simulator != nil && ProcessInfo.processInfo.environment["VEIL_TEST_REQUESTS"] == "1"
         var steps: [ReplayScript.Action] = []
         if requests { steps.append(.question(id: "choice", text: "Which version?", options: ["A", "B"])) }
+        if requests {
+            steps.append(.writeFile(id: "edit", path: "sample.txt", content: "example edit\n", approval: true))
+        }
         steps.append(.command(id: "step", command: "echo example", approval: requests, exitCode: 0, output: "example\n"))
         steps.append(.message(id: "m1", text: reply))
         let driver = ReplayDriver(script: ReplayScript(turns: [steps], models: [

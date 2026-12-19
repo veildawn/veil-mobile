@@ -7,7 +7,7 @@ import { IconButton, shared, useUI } from './chrome';
 import { CopyButton } from './MessageAction';
 import type { VeilMessage } from './transport';
 
-type Detail = { command?: string; text?: string; truncated?: boolean; imageJpeg?: string };
+type Detail = { mobileFiles?: import('./patchLines').FilePreview[]; command?: string; text?: string; truncated?: boolean; imageJpeg?: string };
 type Reader = (item: string) => Promise<Detail>;
 export const DetailReader = createContext<Reader | undefined>(undefined);
 

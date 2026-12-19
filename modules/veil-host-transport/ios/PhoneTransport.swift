@@ -720,17 +720,21 @@ actor PhoneTransport {
         let connection: Connection
         let sender: SendStream
         let receiver: RecvStream
+        var statusThreads: Set<String> = []
+        var rowCursors = [String: UInt64]()
         var cursor: UInt64?
         var reading = false
     }
     private var watches: [String: Watch] = [:]
 
     // Without a thread, keep only the VP handshake for access invalidation.
-    func subscribe(hostID: String, threadID: String? = nil, window: UInt32 = 60,
+    func subscribe(hostID: String, threadID: String? = nil, window: UInt32 = 60, statusIDs: [String] = [],
                    id: String = UUID().uuidString) async throws -> String {
         try Task.checkCancellation()
         let host = try storedHost(hostID)
-        guard !pairInProgress, threadID.map(host.grant.permits) ?? true else { throw PhoneLinkError.denied }
+        guard !pairInProgress, threadID.map(host.grant.permits) ?? true,
+              statusIDs.count <= 24, statusIDs.isEmpty || threadID == nil,
+              statusIDs.allSatisfy(host.grant.permits) else { throw PhoneLinkError.denied }
         let connection = try await connected(id: host.id, addresses: host.addresses, relay: host.relay,
                                              alpn: MobilePairingWire.messagingALPN)
         do {
@@ -738,10 +742,12 @@ actor PhoneTransport {
                 let stream = try await connection.openBi()
                 let sender = stream.send(), receiver = stream.recv()
                 _ = try await self.hello(sender, receiver, host: host)
-                let watch = Watch(relay: host.relay, hostID: hostID, threadID: threadID, connection: connection, sender: sender, receiver: receiver)
-                guard let threadID else { return watch }
+                let watch = Watch(relay: host.relay, hostID: hostID, threadID: threadID, connection: connection,
+                                  sender: sender, receiver: receiver, statusThreads: Set(statusIDs))
+                guard threadID != nil || !statusIDs.isEmpty else { return watch }
                 let payload = try VPThreadSubscribeRequest.with {
-                    $0.threadID = threadID
+                    $0.threadID = threadID ?? ""
+                    $0.mobileStatusIds = statusIDs
                     $0.window = window
                 }.serializedData()
                 // Each new connection starts with an authoritative snapshot. A
@@ -790,11 +796,24 @@ actor PhoneTransport {
                 }
                 guard watches[id] != nil else { throw PhoneLinkError.disconnected }
                 if case .pong = frame.kind { continue }
-                guard watch.threadID != nil else { throw PhoneLinkError.disconnected }
+                guard watch.threadID != nil || !watch.statusThreads.isEmpty else { throw PhoneLinkError.disconnected }
                 if case let .streamEnd(end) = frame.kind, end.error.code == VPErrorCode.notAuthorized { throw PhoneLinkError.denied }
                 guard case let .streamItem(event) = frame.kind, event.sid == 1 else { throw PhoneLinkError.disconnected }
                 if let cursor = watch.cursor, event.seq <= cursor { continue }
                 let update = try VPThreadUpdate(serializedBytes: event.payload)
+                if !watch.statusThreads.isEmpty {
+                    let row: String
+                    switch update.kind {
+                    case let .snapshot(snapshot): row = snapshot.thread.id
+                    case let .delta(delta) where delta.hasThread && watch.rowCursors[delta.thread.id] != nil:
+                        row = delta.thread.id
+                    default: throw PhoneLinkError.invalid
+                    }
+                    guard watch.statusThreads.contains(row) else { throw PhoneLinkError.invalid }
+                    if let cursor = watch.rowCursors[row], event.seq <= cursor { continue }
+                    watches[id]?.rowCursors[row] = event.seq
+                    return update
+                }
                 switch update.kind {
                 case let .snapshot(snapshot) where snapshot.thread.id == watch.threadID: break
                 case let .delta(delta) where watch.cursor != nil && (!delta.hasThread || delta.thread.id == watch.threadID): break
@@ -847,10 +866,27 @@ actor PhoneTransport {
         discardIdleBinding()
     }
 
+    // The link admits two connections per device. All visible rows share a
+    // status stream, leaving one lane for requests, including media chunks.
+    private var requests: [String: [CheckedContinuation<Void, Never>]] = [:]
+
+    private func enterRequest(_ host: String) async {
+        if requests[host] == nil { requests[host] = []; return }
+        await withCheckedContinuation { requests[host, default: []].append($0) }
+    }
+
+    private func leaveRequest(_ host: String) {
+        if requests[host]?.isEmpty == false { requests[host]?.removeFirst().resume() }
+        else { requests[host] = nil }
+    }
+
     private func call<Request: Message, Response: Message>(
         _ host: PhoneHost, _ operation: String, request: Request, command: String = "", media: Bool = false
     ) async throws -> Response {
-        guard !pairInProgress else { throw PhoneLinkError.unavailable }
+        await enterRequest(host.id)
+        defer { leaveRequest(host.id) }
+        try Task.checkCancellation()
+        guard !pairInProgress, try storedHost(host.id).grant == host.grant else { throw PhoneLinkError.unavailable }
         let connection = try await connected(id: host.id, addresses: host.addresses, relay: host.relay, alpn: MobilePairingWire.messagingALPN)
         defer { Self.close(connection); release(host.relay, reuse: true) }
         let payload = try request.serializedData()

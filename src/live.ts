@@ -97,28 +97,31 @@ function mergeState(row: VeilThread, state: ThreadState) {
   return { ...row, ...state, needsYou };
 }
 
-type RowTransport = Pick<VeilHostTransport, 'library' | 'subscribeThreadStatus' | 'nextThreadStatus' | 'endThread'>;
+type RowTransport = Pick<VeilHostTransport, 'library' | 'subscribeThreadStatuses' | 'nextThreadStatus' | 'endThread'>;
 
-export function threadMonitor(transport: RowTransport, host: string, apply: (update: (old: Library) => Library) => void) {
-  const watches = new Map<string, () => void>();
+export function threadMonitor(transport: RowTransport, host: string, apply: (update: (old: Library) => Library) => void,
+  connected?: (live: boolean) => void) {
+  let visible: string[] = [], stop: (() => void) | undefined;
   const latest = new Map<string, ThreadState>();
   let changes = new Map<string, ThreadState>();
 
   function show(ids: readonly string[]) {
-    const visible = new Set(ids);
-    for (const [id, stop] of watches) {
-      if (visible.has(id)) continue;
-      stop();
-      watches.delete(id);
-      latest.delete(id);
-    }
-    for (const id of visible) {
-      if (watches.has(id)) continue;
-      watches.set(id, watchStream(transport, () => transport.subscribeThreadStatus(host, id), async sub => {
+    // Reordering the same rows (e.g. moving into Needs You) must not
+    // interrupt the feed. The host bounds each batch to 24 summaries.
+    const next = [...new Set(ids)].slice(0, 24).sort();
+    if (visible.length === next.length && visible.every((id, i) => id === next[i])) return;
+    stop?.();
+    connected?.(false);
+    visible = next;
+    for (const id of latest.keys()) if (!next.includes(id)) latest.delete(id);
+    stop = !next.length ? undefined : watchStream(transport, () => transport.subscribeThreadStatuses(host, next),
+      async (sub, initial) => {
         const state = await transport.nextThreadStatus(sub);
-        if (state.id !== id) throw new Error('Unexpected thread status');
-        return state;
-      }, state => {
+        if (!next.includes(state.id)) throw new Error('Unexpected thread status');
+        return { state, initial };
+      }, ({ state, initial }) => {
+        if (initial) connected?.(true);
+        const id = state.id;
         latest.set(id, state);
         changes.set(id, state);
         apply(old => {
@@ -131,8 +134,7 @@ export function threadMonitor(transport: RowTransport, host: string, apply: (upd
           threads[index] = next;
           return { ...old, threads };
         });
-      }));
-    }
+      }, () => connected?.(false));
   }
 
   async function load() {

@@ -1,12 +1,22 @@
+import { strings, type Copy } from './copy.ts';
+import { timelineCopy } from './timelineCopy.ts';
+import { readTarget } from './activitySummary.ts';
 import { refreshMessages } from './state.ts';
 import { openRequests, type RuntimeRequest } from './requests.ts';
 import type { ConversationPage, VeilMessage, VPItem } from './transport.ts';
 
-type Summary = { pinned?: boolean; selection?: import('./modelCatalog.ts').Selection; workMode?: string; runtimeMode?: string; driver?: string; id: string; title?: string; lifecycle?: string; status?: string; pendingRequests?: number };
+type Summary = { statusError?: { code?: string }; pinned?: boolean; selection?: import('./modelCatalog.ts').Selection; workMode?: string; runtimeMode?: string; driver?: string; id: string; title?: string; lifecycle?: string; status?: string; pendingRequests?: number };
 type VPPage = { items?: VPItem[]; hasMoreBefore?: boolean; thread?: Summary; requests?: RuntimeRequest[] };
 type Delta = VPPage & { appends?: { itemId: string; text?: string; replace?: boolean }[] };
 export type Update = { snapshot?: VPPage; delta?: Delta };
 export type Timeline = ConversationPage & { thread?: Summary; requests?: RuntimeRequest[] };
+
+export function blockedReason(thread: Summary | undefined, copy: Copy) {
+  if (thread?.status !== 'THREAD_STATUS_CANNOT_RUN') return;
+  const code = thread.statusError?.code;
+  if (code === 'provider.not_logged_in') return copy.signInOnMac;
+  return timelineCopy['error.' + code]?.[copy === strings('zh') ? 1 : 0] ?? copy.cannotRun;
+}
 
 function role(item: VPItem): VeilMessage['role'] {
   switch (item.kind) {
@@ -87,11 +97,14 @@ function sameActivity(a: VeilMessage, b: VeilMessage) {
   if (!first || !next || first.turnId !== next.turnId || first.kind !== next.kind ||
       first.status !== next.status || (first.status && first.status !== 'ITEM_STATUS_COMPLETED')) return false;
   if (first.kind === 'ITEM_KIND_TOOL_CALL') {
+    if (first.toolCall?.subagent || next.toolCall?.subagent) return false;
+    if (readTarget(first.toolCall?.tool) && readTarget(next.toolCall?.tool)) return true;
     return first.toolCall?.tool === next.toolCall?.tool || (isImageView(a) && isImageView(b));
   }
   // The host may redact different shell invocations to the same executable.
   // Keep each output individually accessible within that one summary.
-  if (first.kind === 'ITEM_KIND_COMMAND') return first.command?.command === next.command?.command;
+  if (first.kind === 'ITEM_KIND_COMMAND') return !first.command?.testRun && !next.command?.testRun &&
+    first.command?.command === next.command?.command;
   return first.kind === 'ITEM_KIND_FILE_CHANGE';
 }
 

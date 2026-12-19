@@ -4,7 +4,7 @@ import { useIsFocused } from '@react-navigation/native';
 import { watchConversation } from './live';
 import { applyUpdate, readPage, type Timeline } from './timeline';
 import type { Decision, RuntimeRequest } from './requests';
-import { tooLong } from './message';
+import { hasReply, splitDraft, tooLong } from './message';
 import { useSession } from './session';
 import { submitMessage } from './submitMessage';
 import { draftKey, projectDraftKey, mergeById, type DraftFile } from './state';
@@ -114,7 +114,8 @@ export function useConversation(host: PairedHost, thread: VeilThread, created: (
   async function send(initial?: ModelRoute) {
     const files = draft?.files;
     const text = draft?.text.trim() ?? '';
-    if (!transport || !canSend || sending || submitted.current || (!text && !files?.length) || tooLong(text)) return;
+    if (!transport || !canSend || sending || submitted.current || tooLong(text) ||
+        !hasReply(splitDraft(draft?.text ?? '').body, files?.length ?? 0)) return;
     if (!thread.id && !initial) return;
     submitted.current = true;
     const requestId = draft?.requestId ?? newRequestId();

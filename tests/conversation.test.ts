@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  addDraftQuote, appendToDraft, diffLines, insertCode, markdown, promptBlocks, quoteReply, quoteText, safeLink,
+  addDraftQuote, appendToDraft, columnWidths, hasReply, diffLines, insertCode, markdown, promptBlocks, quoteReply, quoteText, safeLink,
   splitDraft, tooLong,
 } from '../src/message.ts';
 import { initialHost, refreshMessages } from '../src/state.ts';
@@ -94,4 +94,20 @@ test('send limit is the native 16384 UTF-8 bytes including CJK and supplementary
 test('reuse only appends the original message, preserving the existing draft and indentation', () => {
   assert.equal(appendToDraft('', '    code'), '    code');
   assert.equal(appendToDraft('草稿', 'a\nb'), '草稿\n\na\nb');
+});
+
+test('a folded whole reply cannot be sent alone, but the body and files still count', () => {
+  const raw = addDraftQuote('', '中文\n' + 'abc'.repeat(2200));
+  const body = splitDraft(raw).body;
+  assert.equal(hasReply(body, 0), false);
+  assert.equal(hasReply(body, 1), true);
+  assert.equal(hasReply(splitDraft(raw + '回复').body, 0), true);
+});
+
+test('table gives short fields less space and preserves minimum widths at large text sizes', () => {
+  const rows = [[{ text: 'id' }, { text: '一段很长的行为描述' }, { text: 'test_duplicate_id_keeps_first' }]];
+  const widths = columnWidths(rows, 320, 1);
+  assert.ok(widths[0]! < widths[1]! && widths[1]! <= widths[2]!);
+  assert.ok(widths.reduce((a, b) => a + b) <= 320);
+  assert.ok(columnWidths(rows, 320, 2).reduce((a, b) => a + b) > 320);
 });

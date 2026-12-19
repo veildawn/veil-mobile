@@ -53,10 +53,19 @@ import UIKit
             guard try await create() == created, created != thread.id else {
                 output("result", "Failed: repeated project creation"); return
             }
-            let rowWatch = try await restored.subscribe(hostID: paired.id, threadID: created, window: 1)
-            let row = try await restored.nextThreadStatus(rowWatch)
-            guard row.id == created, row.status == .idle else {
-                output("result", "Failed: initial list status"); return
+            let rowWatch = try await restored.subscribe(hostID: paired.id, window: 1, statusIDs: [created, thread.id])
+            let firstRow = try await restored.nextThreadStatus(rowWatch)
+            let secondRow = try await restored.nextThreadStatus(rowWatch)
+            guard Set([firstRow.id, secondRow.id]) == Set([created, thread.id]) else {
+                output("result", "Failed: initial list statuses"); return
+            }
+            for _ in 0..<4 {
+                async let catalog = restored.providers(hostID: paired.id)
+                let library = try await restored.library(hostID: paired.id)
+                _ = try await catalog
+                guard library.threads.count == 2, library.projects.count == 1 else {
+                    output("result", "Failed: refresh alongside live rows"); return
+                }
             }
             try await transport.manageThread(hostID: paired.id, threadID: created, action: "pin",
                                              value: "true", requestID: "pin-example")
@@ -75,7 +84,7 @@ import UIKit
                                      route: .with { $0.instanceID = source.id; $0.model = model.id })
             var bodies: [String: String] = [:]
             var kinds: [String: VPItemKind] = [:]
-            var answered = false, approved = false
+            var answered = false, approved = false, reviewed = false
             for _ in 0..<60 {
                 let update = try await restored.nextUpdate(watch)
                 guard case .delta = update.kind else { output("result", "Failed: expected delta"); return }
@@ -86,6 +95,13 @@ import UIKit
                     case .question where request.questions.first?.id == "choice":
                         decision = #"{"kind":"DECISION_KIND_ANSWER","answers":[{"questionId":"choice","values":["A"]}]}"#
                         answered = true
+                    case .fileChangeApproval where request.paths == ["sample.txt"]:
+                        let detail = try await restored.activityDetail(hostID: paired.id, threadID: created, itemID: request.itemID)
+                        guard detail.mobileFiles.first?.patch == "+example edit" else {
+                            output("result", "Failed: missing edit preview"); return
+                        }
+                        reviewed = true
+                        decision = #"{"kind":"DECISION_KIND_ACCEPT"}"#
                     case .commandApproval where request.command == "echo example":
                         decision = #"{"kind":"DECISION_KIND_ACCEPT","optionId":"accept"}"#
                         approved = true
@@ -104,7 +120,7 @@ import UIKit
                 }
                 if bodies.contains(where: { kinds[$0.key] == .userMessage && $0.value == text }) &&
                     bodies.contains(where: { kinds[$0.key] == .assistantMessage && $0.value.hasSuffix("![Preview](./图%20片.png) [Audio](large.wav)") }) {
-                    guard answered && approved else { output("result", "Failed: missing phone decisions"); return }
+                    guard answered && reviewed && approved else { output("result", "Failed: missing phone decisions"); return }
                     await restored.endThread(watch)
                     let reconnect = try await restored.subscribe(hostID: paired.id, threadID: created)
                     let latest = try await restored.nextUpdate(reconnect)
@@ -156,7 +172,7 @@ import UIKit
                             }
                         }
                     }
-                    output("result", "Passed: updated temporary screenshot, workspace image, multi-chunk audio, cleanup, iOS Keychain, model, live device status, direct path, idempotent project conversation, selected model, live cross-client VP deltas, reconnect, pagination and permission changes without pairing.")
+                    output("result", "Passed: concurrent list refresh, approval diff, updated temporary screenshot, workspace image, multi-chunk audio, cleanup, iOS Keychain, model, live device status, direct path, idempotent project conversation, selected model, live cross-client VP deltas, reconnect, pagination and permission changes without pairing.")
                     return
                 }
             }

@@ -47,11 +47,13 @@ export interface VPItem {
   threadId: string;
   turnId?: string;
   ordinal?: string;
+  createdAtMs?: string;
+  updatedAtMs?: string;
   kind?: string;
   status?: string;
   text?: string;
   textTruncated?: boolean;
-  command?: { command?: string; exitCode?: number; durationMs?: string };
+  command?: { command?: string; exitCode?: number; durationMs?: string; testRun?: boolean; passedTests?: number };
   fileChanges?: { path?: string; movedFrom?: string; kind?: string; additions?: number; deletions?: number }[];
   toolCall?: { tool?: string; subagent?: { driver?: string; name?: string; toolCount?: number; stepCount?: string } };
   plan?: { explanation?: string; steps?: { text?: string; status?: string }[] };
@@ -96,7 +98,7 @@ export interface LibraryTransport extends LiveTransport {
   nextHostStatus(subscription: string): Promise<HostStatus>;
   subscribeAccess(host: string): Promise<string>;
   waitForAccessChange(subscription: string): Promise<void>;
-  subscribeThreadStatus(host: string, thread: string): Promise<string>;
+  subscribeThreadStatuses(host: string, threads: string[]): Promise<string>;
   nextThreadStatus(subscription: string): Promise<ThreadState>;
   library(host: string): Promise<Library>;
   providers(host: string): Promise<string>;
@@ -126,7 +128,7 @@ const methods = [
   'subscribeThread', 'nextThreadUpdate', 'endThread', 'threadPage',
   'messageMedia', 'releaseMedia', 'activityDetail',
   'startRelayPresence', 'nextRelayPresence', 'startHostStatus', 'nextHostStatus',
-  'subscribeAccess', 'waitForAccessChange', 'subscribeThreadStatus', 'nextThreadStatus',
+  'subscribeAccess', 'waitForAccessChange', 'subscribeThreadStatuses', 'nextThreadStatus',
   'library', 'providers', 'usage',
   'createThread', 'setThreadModel', 'manageThread', 'respondToRequest', 'sendTurn', 'sendWithModel',
   'fingerprint',

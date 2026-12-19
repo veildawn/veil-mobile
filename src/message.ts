@@ -34,6 +34,10 @@ export function splitDraft(text: string) {
   return { quotes, body: text.slice(offset) };
 }
 
+export function hasReply(body: string, attachments: number) {
+  return !!body.trim() || attachments > 0;
+}
+
 export function addDraftQuote(draft: string, text: string) {
   const { quotes, body } = splitDraft(draft);
   return quotes.join('') + quoteReply('', text) + body;
@@ -103,4 +107,24 @@ export function diffLines(text: string) {
     return { line, kind: 'ink' as const };
   });
   return { lines, added, removed };
+}
+
+// Preserve a readable minimum for prose. Short labels should not consume an
+// equal share of the screen when the last column contains paths or test IDs.
+export function columnWidths(rows: { text: string }[][], width: number, scale: number) {
+  const weights = (rows[0] ?? []).map((_, i) => {
+    let longest = 0;
+    for (const row of rows) {
+      const value = row[i]?.text ?? '';
+      let length = 0;
+      for (const ch of value.slice(0, 48)) length += ch.charCodeAt(0) > 255 ? 15 : 8;
+      longest = Math.max(longest, length);
+    }
+    return Math.max(60, Math.min(220, longest + 22)) * scale;
+  });
+  const floors = weights.map(value => Math.min(value, 114 * scale));
+  const sum = (a: number[]) => a.reduce((n, value) => n + value, 0);
+  const minimum = sum(floors), room = sum(weights) - minimum;
+  const ratio = room ? Math.min(1, Math.max(0, (width - minimum) / room)) : 0;
+  return weights.map((value, index) => Math.floor(floors[index]! + (value - floors[index]!) * ratio));
 }

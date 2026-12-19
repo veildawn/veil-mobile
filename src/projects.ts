@@ -7,6 +7,7 @@ export type LibraryRow =
   | { kind: 'section'; key: Section; count: number; expanded: boolean; more?: boolean }
   | { kind: 'project'; key: string; name: string; count: number; expanded: boolean }
   | { kind: 'create'; key: string; project: Project }
+  | { kind: 'attention'; key: string; count: number }
   | { kind: 'empty'; key: string }
   | { kind: 'thread'; key: string; thread: VeilThread; subtitle?: string; nested: boolean };
 
@@ -65,6 +66,8 @@ export function libraryRows(
     groups.set(project.id, { name: project.name || copy.unknownProject, threads: [] });
   }
   const rows: LibraryRow[] = [];
+  const attentionOpen = expansion.get('needsYou') ?? true;
+  const attentionCounts = new Map<string, number>();
   const recent: VeilThread[] = [], waiting: VeilThread[] = [], history: VeilThread[] = [];
   const sorted = [...threads].sort((a, b) =>
     Number(!closed(b) && !!b.pinned) - Number(!closed(a) && !!a.pinned) ||
@@ -83,8 +86,11 @@ export function libraryRows(
     if (needle && ![title(t), project(t)].some(value => value.toLocaleLowerCase().includes(needle))) continue;
     if (filtered) recent.push(t);
     else if (closed(t)) history.push(t);
-    else if (t.needsYou || (t.pinned && t.pending)) waiting.push(t);
-    else {
+    else if (t.needsYou || (t.pinned && t.pending)) {
+      waiting.push(t);
+      if (id && attentionOpen) attentionCounts.set(id, (attentionCounts.get(id) ?? 0) + 1);
+      else if (id) groups.get(id)?.threads.push(t);
+    } else {
       if (id) groups.get(id)?.threads.push(t);
       if (!id || !projectsOpen || !expansion.get('p:' + id)) recent.push(t);
     }
@@ -120,9 +126,11 @@ export function libraryRows(
     for (const [id, group] of [...groups].sort((a, b) =>
       projectOrder.compare(a[1].name, b[1].name) || a[0].localeCompare(b[0]))) {
       const key = 'p:' + id, expanded = expansion.get(key) ?? false;
-      rows.push({ kind: 'project', key, name: group.name, count: group.threads.length, expanded });
+      const attention = attentionCounts.get(id) ?? 0;
+      rows.push({ kind: 'project', key, name: group.name, count: group.threads.length + attention, expanded });
       if (expanded && canCreate) rows.push({ kind: 'create', key: 'new:' + id, project: { id, name: group.name } });
-      if (expanded && !group.threads.length) rows.push({ kind: 'empty', key: 'empty:' + id });
+      if (expanded && attention) rows.push({ kind: 'attention', key: 'attention:' + id, count: attention });
+      if (expanded && !attention && !group.threads.length) rows.push({ kind: 'empty', key: 'empty:' + id });
       if (expanded) append(group.threads, true);
     }
   }

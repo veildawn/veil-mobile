@@ -4,15 +4,28 @@ import {
   ActivityIndicator, Alert, Keyboard, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View,
   useWindowDimensions, type TextInputInstance,
 } from 'react-native';
-import { Icon, IconButton, shared, target, useUI } from './chrome';
+import { Button, Menu, Icon, IconButton, shared, target, useUI } from './chrome';
 import { Glass, hasGlass } from './Glass';
 import { Agent } from './LibraryIcons';
 import type { useQuota } from './Models';
 import { EffortButton, type ComposerPopup } from './ModelOptions';
 import { modeLabel } from './modelCatalog';
-import { quoteText, splitDraft, tooLong } from './message';
+import { hasReply, quoteReply, quoteText, splitDraft, tooLong } from './message';
 import { QuoteBlock } from './QuoteBlock';
 import type { Draft, DraftFile } from './state';
+
+function QuoteEditor({ text, replace, close }: { text: string; replace: (s: string) => void; close: () => void }) {
+  const { t, copy } = useUI();
+  const [selected, setSelected] = useState('');
+  return <Menu title={copy.excerpt} subtitle={copy.quoteLength.replace('{n}', String(Array.from(text).length))}
+    large expandable virtualized close={close}
+    footer={<Button label={copy.useExcerpt} disabled={!selected.trim()} onPress={() => replace(selected)} />}>
+    <TextInput value={text} multiline showSoftInputOnFocus={false} autoCorrect={false} autoComplete="off"
+      accessibilityLabel={copy.excerpt} testID="quote-select" textAlignVertical="top"
+      style={[shared.flex, shared.body, { color: t.ink, padding: 12 }]}
+      onSelectionChange={({ nativeEvent: { selection } }) => setSelected(text.slice(selection.start, selection.end))} />
+  </Menu>;
+}
 
 export function Composer({ draft, onEdit, onSend, input, permissions, canAttach, setFiles, jumpToUnread, model, empty, autoFocus, ready, failure }: {
   autoFocus: boolean; ready: boolean; failure: string;
@@ -32,6 +45,7 @@ export function Composer({ draft, onEdit, onSend, input, permissions, canAttach,
   const { t, copy } = useUI();
   const { height, width, fontScale } = useWindowDimensions();
   const full = permissions?.mode === 'RUNTIME_MODE_FULL_ACCESS';
+  const [preview, setPreview] = useState<number>();
   const [focused, setFocused] = useState(false);
   const [menu, setMenu] = useState(false);
   const [bottom, setBottom] = useState(110);
@@ -47,9 +61,14 @@ export function Composer({ draft, onEdit, onSend, input, permissions, canAttach,
   const sending = draft?.status === 'sending';
   const retry = draft?.status === 'failed';
   const overLimit = tooLong(value.trim());
-  const disabled = !ready || (!value.trim() && !files.length) || sending || overLimit;
+  const disabled = !ready || !hasReply(body, files.length) || sending || overLimit;
 
   return <View style={s.wrap} onLayout={e => setBottom(e.nativeEvent.layout.height)}>
+    {preview != null && quotes[preview] && <QuoteEditor text={quoteText(quotes[preview])}
+      close={() => setPreview(undefined)} replace={text => {
+        onEdit(quotes.map((part, i) => i === preview ? quoteReply('', text) : part).join('') + body);
+        setPreview(undefined);
+      }} />}
     {jumpToUnread && <Pressable accessibilityRole="button" testID="conversation-unread"
       onPress={jumpToUnread} style={[s.unread, shared.bar, { backgroundColor: t.action }]}>
       <Icon name="latest" size={14} strong color={t.actionInk} />
@@ -62,7 +81,8 @@ export function Composer({ draft, onEdit, onSend, input, permissions, canAttach,
       <Glass radius={25} style={s.content} color={t.composer} material="composer">
         {!!files.length && <AttachmentStrip files={files} change={setFiles} sending={sending} />}
         {!!quotes.length && <ScrollView keyboardShouldPersistTaps="handled" style={s.quotes}>
-          {quotes.map((raw, index) => <QuoteBlock key={index} text={quoteText(raw)} draft>
+          {quotes.map((raw, index) => <QuoteBlock key={index} text={quoteText(raw)} draft
+            open={sending ? undefined : () => { Keyboard.dismiss(); setPreview(index); }}>
             <IconButton name="close" size={13} color={t.secondary} disabled={sending}
               label={copy.removeQuote + ', ' + (index + 1)} testID={'remove-quote-' + index}
               onPress={() => onEdit(quotes.filter((_, i) => i !== index).join('') + body)} />
@@ -119,11 +139,11 @@ function Selector({ icon, driver, title, label, testID, open, compact, disabled 
 }) {
   const { t } = useUI();
   const color = icon === 'fullMode' ? t.fullAccess : t.ink;
-  if (!open) return <View accessible accessibilityLabel={label + ', ' + title} style={[shared.bar, s.fixed, compact && shared.center]}>
+  if (!open) return <View accessible accessibilityLabel={label === title ? title : label + ', ' + title} style={[shared.bar, s.fixed, compact && shared.center]}>
     <Icon name={icon} size={16} color={t.secondary} />
     {!compact && <Text numberOfLines={1} style={[shared.meta, { color: t.secondary }]}>{title}</Text>}
   </View>;
-  return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label + ', ' + title} onPress={open} disabled={disabled}
+  return <Pressable testID={testID} accessibilityRole="button" accessibilityLabel={label === title ? title : label + ', ' + title} onPress={open} disabled={disabled}
     style={({ pressed }) => [compact ? s.tool : s.selector, pressed && { opacity: 0.55 }]}>
     <View style={[s.pill, compact && s.compact, { backgroundColor: icon === 'fullMode' ? t.fullAccess + '14' : t.paper }]}>
       {icon === 'model' ? <Agent driver={driver} size={20} /> : <Icon name={icon} size={20} color={color} />}

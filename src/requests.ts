@@ -21,7 +21,7 @@ export type Decision = {
 };
 export type RuntimeRequest = {
   id: string; presentThreadId: string; status: string; kind?: string; risk?: string;
-  threadId?: string; sourceLabel?: string; command?: string; cwd?: string;
+  threadId?: string; itemId?: string; sourceLabel?: string; command?: string; cwd?: string;
   paths?: string[]; reason?: string; questions?: Question[]; options?: Choice[];
   threadReadScope?: { targetThreadId?: string; afterOrdinal?: string; beforeOrdinal?: string;
     limit?: string; queryHidden?: boolean; incomplete?: boolean };
@@ -32,6 +32,13 @@ export type RuntimeRequest = {
 export function reviewText(text: string) {
   return text.replace(/[\p{Cc}\p{Cf}]/gu, char => char === '\n' || char === '\t' ? char :
     '⟦U+' + char.codePointAt(0)!.toString(16).toUpperCase().padStart(4, '0') + '⟧');
+}
+
+// Only suppress exact repeats. A permission pattern may authorize a wider
+// scope than the command or the file shown in the preview.
+export function approvalDetails({ command, paths, reason }: Pick<RuntimeRequest, 'command' | 'paths' | 'reason'>) {
+  const targets = [...new Set(paths)].filter(path => path !== command);
+  return { paths: targets, reason: reason && reason !== command && !targets.includes(reason) ? reason : undefined };
 }
 
 export function openRequests(thread: string, current: RuntimeRequest[], changes: RuntimeRequest[] = []) {
@@ -60,7 +67,8 @@ export function requestTitle(request: RuntimeRequest, copy: Copy) {
 
 export function choices(request: RuntimeRequest): Choice[] {
   if (!request.kind || !Object.hasOwn(titles, request.kind)) return [];
-  if (request.options?.length) return request.options.filter(option => Object.hasOwn(decisionLabels, option.kind));
+  if (request.options?.length) return request.options.filter(option => Object.hasOwn(decisionLabels, option.kind))
+    .sort((a, b) => Number(b.kind === 'DECISION_KIND_ACCEPT') - Number(a.kind === 'DECISION_KIND_ACCEPT'));
   if (request.kind === 'REQUEST_KIND_QUESTION' || request.questions?.length) {
     return [{ kind: 'DECISION_KIND_ANSWER' }, { kind: 'DECISION_KIND_CANCEL' }];
   }
@@ -73,6 +81,23 @@ export function choiceLabel(choice: Choice, request: RuntimeRequest, copy: Copy)
     if (request.kind === 'REQUEST_KIND_SURFACE_ACCESS') return copy.allowProject;
   }
   return copy[decisionLabels[choice.kind]];
+}
+
+// Translate only exact provider labels. Unknown permission scopes and
+// security warnings must remain visible verbatim, including hidden controls.
+export function choiceDetail(option: Choice, copy: Copy) {
+  const raw = option.label ?? '';
+  if (option.kind === 'DECISION_KIND_ACCEPT_FOR_SESSION') {
+    const edit = /^Yes, allow edits in (.+) and memory for this session$/.exec(raw);
+    if (edit) return copy.sessionEdits.replace('{path}', () => edit[1]!);
+    if (raw === "Yes, and don't ask again for bash commands") return copy.sessionShell;
+  }
+  if (option.kind === 'DECISION_KIND_ACCEPT' && /^(Yes|Yes, proceed|Allow)$/.test(raw)) return '';
+  if (option.kind === 'DECISION_KIND_DECLINE' && /^(No|No, and tell Grok what to do differently)$/.test(raw)) return '';
+  if (option.kind === 'DECISION_KIND_DECLINE_FOR_SESSION' && raw === "No, and don't ask again for this command") {
+    return copy.sessionDeclineCommand;
+  }
+  return raw;
 }
 
 export type AnswerDraft = { selected: string[]; text: string };

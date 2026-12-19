@@ -7,6 +7,9 @@
     "scheme": "veil-mobile",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
+    "locales": {
+      "zh-Hans": "./locales/zh-Hans.json"
+    },
     "ios": {
       "bundleIdentifier": "com.veildawn.code.mobile",
       "buildNumber": "7",

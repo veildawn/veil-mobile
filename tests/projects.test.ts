@@ -130,3 +130,15 @@ test('recent header can reveal the full list when a legacy host omits project me
   assert.ok(rows[0]?.kind === 'section' && rows[0].key === 'recent' && rows[0].more);
   assert.equal(rows.filter(row => row.kind === 'thread').length, 5);
 });
+
+test('project counts stay stable when a conversation needs approval, even if attention is collapsed', () => {
+  const items = [{ ...threads[0]!, needsYou: true }];
+  for (const open of [false, true]) {
+    const rows = libraryRows(items, 'all', '', new Map([['needsYou', open], ['p:p1', true]]), labels);
+    assert.equal(rows.find(row => row.kind === 'project')?.count, 1);
+    assert.equal(rows.filter(row => row.kind === 'thread').length, 1);
+    assert.equal(rows.find(row => row.kind === 'thread')?.nested, !open);
+    assert.equal(rows.some(row => row.kind === 'attention'), open);
+    assert.ok(!keys(rows).includes('empty:p1'));
+  }
+});

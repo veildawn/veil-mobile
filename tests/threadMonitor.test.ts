@@ -21,8 +21,8 @@ function fixture() {
   let current = initial;
   const monitor = threadMonitor({
     library: () => list.promise,
-    subscribeThreadStatus: async (host, id) => {
-      opened.push(host + '/' + id);
+    subscribeThreadStatuses: async (host, id) => {
+      opened.push(host + '/' + id.join(','));
       return String(opened.length);
     },
     nextThreadStatus: id => new Promise(resolve => reads.set(id, resolve)),
@@ -61,11 +61,12 @@ test('changing visible rows reuses streams, closes late opens and ignores stale 
   monitor.show(['a', 'a']);
   await tick();
   monitor.show(['b', 'a']);
+  monitor.show(['a', 'b']);
   monitor.show([]);
   monitor.reads.get('1')!(waiting);
   await tick();
   assert.equal(monitor.current(), initial);
-  assert.deepEqual(monitor.opened, ['mac/a', 'mac/b']);
+  assert.deepEqual(monitor.opened, ['mac/a', 'mac/a,b']);
   assert.deepEqual(monitor.closed, ['1', '2']);
 });
 
@@ -78,4 +79,19 @@ test('a title-only list cannot erase a single-conversation status', async () => 
   monitor.list.resolve({ threads: [{ id: 'a', title: 'Example', status: 'unknownStatus' }], projects: [] });
   assert.equal((await monitor.load()).threads[0]?.status, 'waitingAnswer');
   monitor.show([]);
+});
+
+test('visible rows share one channel and still receive independent state updates', async () => {
+  const monitor = fixture();
+  monitor.show(['b', 'a', 'b']);
+  await tick();
+  monitor.reads.get('1')!(waiting);
+  await tick();
+  monitor.show(['a', 'b']);
+  monitor.reads.get('1')!({ ...running, id: 'b' });
+  await tick();
+  assert.deepEqual(monitor.opened, ['mac/a,b']);
+  assert.deepEqual(monitor.current().threads.map(row => row.status), ['waitingAnswer', 'running']);
+  monitor.show([]);
+  assert.deepEqual(monitor.closed, ['1']);
 });

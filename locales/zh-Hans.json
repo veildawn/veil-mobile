@@ -1,0 +1,7 @@
+{
+  "ios": {
+    "NSCameraUsageDescription": "拍照添加到消息，或扫描 Mac 上的配对二维码。",
+    "NSPhotoLibraryUsageDescription": "选择照片添加到消息，或从图片中读取配对二维码。",
+    "NSLocalNetworkUsageDescription": "连接到你已配对的 Mac。"
+  }
+}

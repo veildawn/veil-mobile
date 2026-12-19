@@ -16,7 +16,7 @@ import { Composer } from './Composer';
 import { addDraftQuote, appendToDraft, splitDraft } from './message';
 import { MessageBody } from './MessageBody';
 import type { Page } from './session';
-import { timelineRows, type TimelineRow } from './timeline';
+import { blockedReason, timelineRows, type TimelineRow } from './timeline';
 import { Glass } from './Glass';
 import { MediaReader } from './MessageMedia';
 import { DetailReader } from './ActivityDetail';
@@ -117,6 +117,7 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
     if (!provider) catalog.reload();
     setPanel('models');
   }
+  const blocked = blockedReason(chat.thread, copy);
   const pending = chat.thread?.pendingRequests || chat.thread?.status === 'THREAD_STATUS_WAITING_APPROVAL' ||
     chat.thread?.status === 'THREAD_STATUS_WAITING_ANSWER';
   const details = useMemo(() => ({
@@ -130,6 +131,7 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
   const input = useRef<TextInputInstance>(null);
   const follow = useRef(true);
   const gesture = useRef(false);
+  const dragging = useRef(false);
   const [unread, setUnread] = useState(false);
   const lastRow = rows.at(-1);
   const tail = lastRow?.activity?.at(-1) ?? lastRow;
@@ -141,6 +143,9 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
     seen.current = tail;
   }, [tail]);
   const viewport = useRef(0);
+  const contentHeight = useRef(0);
+  const frame = useRef<number | null>(null);
+  useEffect(() => () => { if (frame.current != null) cancelAnimationFrame(frame.current); }, []);
   const viewportView = useRef<ComponentRef<typeof View>>(null);
   const offset = useRef(0);
   const disclosureLimit = useRef<number | null>(null);
@@ -150,7 +155,34 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
     const top = viewportView.current?.getBoundingClientRect().y ?? 0;
     disclosureLimit.current = offset.current + Math.max(0, pageY - top - viewport.current * 0.3);
   }, []);
-  useEffect(() => { disclosureLimit.current = null; }, [tail?.id, tail?.text]);
+  // Coalesce keyboard, composer and streamed layout changes into a single
+  // measured offset. A drag can cancel a pending follow before the frame runs.
+  const align = useCallback(() => {
+    if (frame.current != null) return;
+    frame.current = requestAnimationFrame(() => {
+      frame.current = null;
+      if (!viewport.current || gesture.current) return;
+      const bottom = Math.max(0, contentHeight.current - viewport.current);
+      if (follow.current) {
+        const next = Math.min(bottom, disclosureLimit.current ?? bottom);
+        if (Math.abs(offset.current - next) > 0.5) {
+          list.current?.scrollToOffset({ offset: next, animated: false });
+          offset.current = next;
+        }
+        if (bottom - next >= 40) {
+          follow.current = false;
+          setShowLatest(true);
+        }
+      } else if (disclosureLimit.current != null && bottom <= offset.current + 1) {
+        follow.current = true;
+        setShowLatest(false);
+        setUnread(false);
+      }
+    });
+  }, []);
+  useEffect(() => {
+    if (follow.current) disclosureLimit.current = null;
+  }, [tail?.id]);
 
   const currentText = useRef('');
   currentText.current = draft?.text ?? '';
@@ -175,10 +207,13 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
   function latest(animated = true) {
     disclosureLimit.current = null;
     gesture.current = false;
+    dragging.current = false;
     setUnread(false);
     follow.current = true;
     setShowLatest(false);
-    list.current?.scrollToEnd({ animated });
+    if (frame.current != null) cancelAnimationFrame(frame.current);
+    frame.current = null;
+    list.current?.scrollToOffset({ offset: Math.max(0, contentHeight.current - viewport.current), animated });
   }
 
   function trackPosition(distance: number, settled: boolean) {
@@ -262,6 +297,7 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
     close={() => setPopup(undefined)}>{options}</OptionsOverlay>;
 
   return <SafeAreaView style={shared.flex}>
+    <DetailReader.Provider value={chat.readDetail}>
     <ConversationSurface overlay={overlay}>
       <NavBar back={navigation.goBack}
         right={<ToolbarButton name="refresh" label={copy.refresh} testID="conversation-refresh"
@@ -271,37 +307,38 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
         <ConversationTitle title={title} mac={host.name} project={thread.projectName} signal={signal} />
       </NavBar>
       {composing && catalog.providers && !initial && <View style={s.inset}><Notice message={copy.noModels} retry={catalog.reload} /></View>}
+      {!failed && !!blocked && <View style={s.inset}><Notice message={blocked} /></View>}
       {failed && <View style={s.inset}><Notice message={copy.conversationFailed} retry={chat.refresh} /></View>}
       <View ref={viewportView} style={shared.flex} onLayout={({ nativeEvent }) => {
         viewport.current = nativeEvent.layout.height;
-        if (follow.current && messages.length) latest(false);
+        if (follow.current && messages.length) align();
       }}>
         <DisclosureProvider anchor={anchorActivity}>
-        <DetailReader.Provider value={chat.readDetail}>
         <MediaReader.Provider value={chat.readMedia}>
         <FlatList ref={list} data={rows} keyExtractor={message => message.id} style={shared.flex}
           keyboardShouldPersistTaps="handled" keyboardDismissMode={Platform.OS === 'ios' ? 'interactive' : 'on-drag'}
           maintainVisibleContentPosition={maintainPosition} contentContainerStyle={s.timeline}
-          onScrollBeginDrag={() => { disclosureLimit.current = null; gesture.current = true; follow.current = false; }}
-          onMomentumScrollBegin={() => { gesture.current = true; follow.current = false; }}
+          onScrollBeginDrag={() => {
+            disclosureLimit.current = null;
+            dragging.current = true;
+            gesture.current = true;
+            follow.current = false;
+          }}
+          onMomentumScrollBegin={() => {
+            if (dragging.current) { gesture.current = true; follow.current = false; }
+          }}
           onScrollEndDrag={({ nativeEvent: e }) => {
             gesture.current = false;
             trackPosition(e.contentSize.height - e.layoutMeasurement.height - e.contentOffset.y, true);
           }}
           onMomentumScrollEnd={({ nativeEvent: e }) => {
             if (gesture.current) trackPosition(e.contentSize.height - e.layoutMeasurement.height - e.contentOffset.y, true);
+            dragging.current = false;
             gesture.current = false;
           }}
           onContentSizeChange={(_, height) => {
-            // A streaming answer grows without changing its item ID.
-            const bottom = Math.max(0, height - viewport.current);
-            if (follow.current && rows.length) {
-              const next = Math.min(bottom, disclosureLimit.current ?? bottom);
-              list.current?.scrollToOffset({ offset: next, animated: false });
-              if (disclosureLimit.current != null) trackPosition(bottom - next, true);
-            } else if (disclosureLimit.current != null && bottom <= offset.current) {
-              trackPosition(0, true);
-            }
+            contentHeight.current = height;
+            align();
           }}
           onScroll={({ nativeEvent: e }) => {
             offset.current = e.contentOffset.y;
@@ -328,7 +365,6 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
             <Text accessibilityLiveRegion="polite" style={[shared.meta, { color: t.secondary }]}>{chat.live ? copy.working : copy.waitingReply}</Text>
           </View> : undefined} />
         </MediaReader.Provider>
-        </DetailReader.Provider>
         </DisclosureProvider>
         {canSend && showLatest && !unread && !copied && <View style={s.jump}>
           <Glass radius={target / 2} color={t.surface}>
@@ -386,6 +422,7 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
           <ActivityStep key={message.id} message={message} />)}
       </View>
     </Menu>}
+    </DetailReader.Provider>
   </SafeAreaView>;
 }
 

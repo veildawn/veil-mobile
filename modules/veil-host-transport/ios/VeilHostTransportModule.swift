@@ -195,8 +195,8 @@ public final class VeilHostTransportModule: Module {
             // Access-only connections receive pongs until invalidated by the Mac.
             _ = try? await link.nextUpdate(id)
         }
-        AsyncFunction("subscribeThreadStatus") { (hostID: String, threadID: String) async throws -> String in
-            try await link.subscribe(hostID: hostID, threadID: threadID, window: 1)
+        AsyncFunction("subscribeThreadStatuses") { (hostID: String, threadIDs: [String]) async throws -> String in
+            try await link.subscribe(hostID: hostID, window: 1, statusIDs: threadIDs)
         }
         AsyncFunction("nextThreadStatus") { (id: String) async throws -> sending [String: Any] in
             threadState(try await link.nextThreadStatus(id))

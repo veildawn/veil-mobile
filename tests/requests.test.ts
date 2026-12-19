@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { choices, decisionFor, initialAnswer, reviewText, selectAnswer, type RuntimeRequest } from '../src/requests.ts';
+import { strings } from '../src/copy.ts';
+import { hasLineCounts, patchLines } from '../src/patchLines.ts';
+import { approvalDetails, choiceDetail, choices, decisionFor, initialAnswer, reviewText, selectAnswer, type RuntimeRequest } from '../src/requests.ts';
 import { applyUpdate } from '../src/timeline.ts';
 
 const question: RuntimeRequest = {
@@ -60,4 +62,41 @@ test('approval options retain native IDs and only decline sends feedback', () =>
     { kind: 'DECISION_KIND_ACCEPT_FOR_SESSION', optionId: 'session' });
   assert.deepEqual(decisionFor(approval, options[1]!, new Map(), ' note '),
     { kind: 'DECISION_KIND_DECLINE', optionId: 'no', feedback: 'note' });
+});
+
+test('one-time approval comes first, unknown provider scopes are preserved and IDs stay intact', () => {
+  const ordered = choices({ ...approval, options: [...approval.options!, { kind: 'DECISION_KIND_ACCEPT', id: 'once' }] });
+  assert.deepEqual(ordered.map(o => o.id), ['once', 'session', 'no']);
+  assert.equal(choiceDetail({ ...ordered[1]!, label: "Yes, and don't ask again for bash commands" }, strings('zh')),
+    '本次会话的所有 Shell 命令');
+  assert.equal(choiceDetail({ ...ordered[0]!, label: 'Allow extra access' }, strings('zh')), 'Allow extra access');
+});
+
+test('file review keeps proposed lines separate from checkpoint changes and escapes invisible controls', () => {
+  const file = { patch: '-a\r\n+b\u202E', turnFile: { hunks: [{ oldStart: 1, newStart: 1,
+    lines: [{ kind: 'DIFF_LINE_KIND_REMOVED', text: 'a' }, { kind: 'DIFF_LINE_KIND_ADDED', text: 'c' }] }] } };
+  assert.deepEqual(patchLines(file, false), ['-a', '+b⟦U+202E⟧']);
+  assert.deepEqual(patchLines(file, true), ['@@ −1 +1 @@', '-a', '+c']);
+  assert.deepEqual(patchLines({}, true), []);
+});
+
+test('approval details keep distinct scopes and descriptions, but only show each command or path once', () => {
+  const command = 'python3 -m unittest';
+  assert.deepEqual(approvalDetails({ command, paths: [command, 'python3 *'], reason: command }),
+    { paths: ['python3 *'], reason: undefined });
+  const path = '/example/prices.py';
+  assert.deepEqual(approvalDetails({ paths: [path, path, 'src/prices.py'], reason: path }),
+    { paths: [path, 'src/prices.py'], reason: undefined });
+  assert.equal(approvalDetails({ paths: [path], reason: 'Update prices' }).reason, 'Update prices');
+});
+
+test('compact only redundant OpenCode headers and omit unavailable line counts', () => {
+  const header = 'Index: /example/a.py\n===\n--- /example/a.py\n+++ /example/a.py\n';
+  const body = '@@ -1 +1 @@\n--- a\n+++ b';
+  assert.deepEqual(patchLines({ path: 'a.py', patch: header + body }, false), body.split('\n'));
+  const rename = header.replace('+++ /example/a.py', '+++ /example/b.py') + body;
+  assert.equal(patchLines({ path: 'a.py', patch: rename }, false).join('\n'), rename);
+  assert.equal(hasLineCounts({}), false);
+  assert.equal(hasLineCounts({ additions: 0, deletions: 0 }), false);
+  assert.equal(hasLineCounts({ deletions: 1 }), true);
 });

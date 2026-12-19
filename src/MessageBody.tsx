@@ -2,23 +2,28 @@ import * as Clipboard from 'expo-clipboard';
 import type { MarkedToken, Token } from 'marked';
 import { memo, useMemo, useRef, useState, type ComponentRef, type ReactNode } from 'react';
 import {
-  AccessibilityInfo, Alert, findNodeHandle, Linking, Pressable, ScrollView, Share, StyleSheet, Text, View, type StyleProp, type TextStyle,
+  AccessibilityInfo, Alert, useWindowDimensions, findNodeHandle, Linking, Pressable, ScrollView, Share, StyleSheet, Text, View, type StyleProp, type TextStyle,
 } from 'react-native';
-import { Icon, Menu, MenuItem, shared, target, useUI } from './chrome';
+import { Icon, IconButton, Menu, MenuItem, shared, target, useUI } from './chrome';
 import { splitMedia } from './markdownMedia';
 import { MessageMedia } from './MessageMedia';
 import { QuoteBlock } from './QuoteBlock';
 import { ThinkingOrb } from './ThinkingOrb';
 import { CopyButton, MessageAction } from './MessageAction';
-import { diffLines, markdown, promptBlocks, safeLink } from './message';
+import { columnWidths, diffLines, markdown, promptBlocks, safeLink } from './message';
 import type { TimelineRow } from './timeline';
 import { Activity, EventRow, MessageExtras, Outcome } from './Activity';
 import { AgentSwitchRow } from './AgentSwitchRow';
 
 function CodeBlock({ language, text }: { language?: string; text: string }) {
   const { t, copy } = useUI();
+  const [wrap, setWrap] = useState(true);
   const name = language?.trim().split(/\s+/)[0] || copy.code;
   const diff = useMemo(() => /^(diff|patch)$/i.test(name) ? diffLines(text) : undefined, [name, text]);
+  const content = <Text selectable style={[shared.mono, s.pre, { color: t.ink }]}>
+    {diff ? diff.lines.map(({ line, kind }, index) =>
+      <Text key={index} style={{ color: t[kind] }}>{index ? '\n' : ''}{line}</Text>) : text}
+  </Text>;
   return <View style={[s.codeBlock, { borderColor: t.line }]}>
     <View style={s.codeBar}>
       <View style={s.codeTitle}>
@@ -28,15 +33,34 @@ function CodeBlock({ language, text }: { language?: string; text: string }) {
           <Text style={{ color: t.danger }}>  −{diff.removed}</Text>
         </Text>}
       </View>
+      <IconButton name={wrap ? 'unwrap' : 'wrap'} label={wrap ? copy.unwrap : copy.wrap}
+        onPress={() => setWrap(value => !value)} testID="code-wrap" size={18} />
       <CopyButton standalone text={text} />
     </View>
-    <ScrollView horizontal contentContainerStyle={s.codePadding}
-      style={{ backgroundColor: t.paper, borderColor: t.line, borderTopWidth: StyleSheet.hairlineWidth }}>
-      <Text selectable style={[shared.mono, s.pre, { color: t.ink }]}>
-        {diff ? diff.lines.map(({ line, kind }, index) =>
-          <Text key={index} style={{ color: t[kind] }}>{index ? '\n' : ''}{line}</Text>) : text}
-      </Text>
+    <View style={{ backgroundColor: t.paper, borderColor: t.line, borderTopWidth: StyleSheet.hairlineWidth }}>
+      {wrap ? <View style={s.codePadding}>{content}</View> :
+        <ScrollView horizontal contentContainerStyle={s.codePadding}>{content}</ScrollView>}
+    </View>
+  </View>;
+}
+
+function MessageTable({ rows, cell }: {
+  rows: { text: string }[][]; cell: (row: number, column: number) => ReactNode;
+}) {
+  const { t, copy } = useUI();
+  const { fontScale } = useWindowDimensions();
+  const [width, setWidth] = useState(0);
+  const widths = columnWidths(rows, width, fontScale);
+  const overflow = width > 0 && widths.reduce((sum, w) => sum + w, 0) > width + 1;
+  return <View style={[s.table, { borderColor: t.line }]}>
+    <ScrollView horizontal onLayout={e => setWidth(e.nativeEvent.layout.width)}
+      contentContainerStyle={{ flexGrow: 1 }} scrollEnabled={overflow}>
+      <View style={{ flexGrow: 1 }}>{rows.map((row, r) =>
+        <View key={r} style={[s.tableRow, r ? { borderColor: t.line, borderTopWidth: StyleSheet.hairlineWidth } : { backgroundColor: t.paper }]}>
+          {row.map((_, c) => <View key={c} style={[s.cell, { width: widths[c] }]}>{cell(r, c)}</View>)}
+        </View>)}</View>
     </ScrollView>
+    {overflow && <Text style={[s.hint, shared.small, { color: t.secondary }]}>{copy.scrollTable}  ↔</Text>}
   </View>;
 }
 
@@ -64,7 +88,7 @@ function RichText({ message }: { message: TimelineRow }) {
         case 'strong': return <Text key={i} style={s.bold}>{children()}</Text>;
         case 'em': return <Text key={i} style={s.italic}>{children()}</Text>;
         case 'del': return <Text key={i} style={s.strike}>{children()}</Text>;
-        case 'codespan': return <Text key={i} style={[shared.mono, s.inlineCode, { backgroundColor: t.paper }]}>{token.text}</Text>;
+        case 'codespan': return <Text key={i} style={[shared.mono, s.inlineCode, { color: t.disclosure }]}>{token.text}</Text>;
         case 'link': return safeLink(token.href)
           ? <Text key={i} accessibilityRole="link" style={s.underline} onPress={() => openLink(token.href)}>{children()}</Text>
           : token.raw;
@@ -110,15 +134,13 @@ function RichText({ message }: { message: TimelineRow }) {
             <Text style={[s.text, { color: t.secondary }]}>{token.ordered ? Number(token.start) + index + '.' : '•'}</Text>
             <View style={[shared.flex, s.items]}>{blocks(entry.tokens, depth + 1)}</View>
           </View>)}</View>;
-        case 'table': return <ScrollView key={i} horizontal style={[s.table, { borderColor: t.line }]}
-          contentContainerStyle={{ flexGrow: 1 }}>
-          <View style={{ flexGrow: 1 }}>{[token.header, ...token.rows].map((row, r) =>
-            <View key={r} style={[s.tableRow, r ? { borderColor: t.line, borderTopWidth: StyleSheet.hairlineWidth } : { backgroundColor: t.paper }]}>
-              {row.map((cell, c) => <View key={c} style={s.cell}>
-                {paragraph(cell.tokens, c, [s.cellText, !r && s.bold, { textAlign: cell.align ?? 'left' }])}
-              </View>)}
-            </View>)}</View>
-        </ScrollView>;
+        case 'table': {
+          const rows = [token.header, ...token.rows];
+          return <MessageTable key={i} rows={rows} cell={(r, c) => {
+            const cell = rows[r]![c]!;
+            return paragraph(cell.tokens, c, [s.cellText, !r && s.bold, { textAlign: cell.align ?? 'left' }]);
+          }} />;
+        }
         case 'code': return <CodeBlock key={i} language={token.lang} text={token.text} />;
         case 'paragraph':
         case 'text': return paragraph(token.tokens ?? [token], i);
@@ -208,7 +230,8 @@ const s = StyleSheet.create({
   quote: { flexDirection: 'row', gap: 8 },
   table: { borderRadius: 14, borderWidth: 1, overflow: 'hidden' },
   tableRow: { flexDirection: 'row' },
-  cell: { paddingVertical: 9, paddingHorizontal: 14, width: 146, flexGrow: 1 },
+  cell: { paddingVertical: 9, paddingHorizontal: 10, flexGrow: 1 },
+  hint: { paddingHorizontal: 10, paddingVertical: 6, textAlign: 'right' },
   cellText: { fontSize: 15, lineHeight: 22 },
   codeBlock: { borderRadius: 14, borderWidth: 1, overflow: 'hidden' },
   codeBar: { flexDirection: 'row', alignItems: 'center', paddingRight: 2 },

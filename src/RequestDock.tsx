@@ -1,8 +1,9 @@
 import { useRef, useState } from 'react';
 import { ActivityIndicator, Alert, Keyboard, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
+import { FilePreview } from './FilePreview';
 import { Icon, Menu, Notice, shared, target, useUI } from './chrome';
 import {
-  choiceLabel, choices, decisionFor, initialAnswer, requestTitle, reviewText, selectAnswer,
+  approvalDetails, choiceDetail, choiceLabel, choices, decisionFor, initialAnswer, requestTitle, reviewText, selectAnswer,
   type AnswerDraft, type Decision, type Question, type RuntimeRequest,
 } from './requests';
 
@@ -79,6 +80,7 @@ function RequestForm({ request, respond }: { request: RuntimeRequest; respond?: 
   const risk = high ? copy.highRisk : request.risk === 'RISK_MEDIUM' ? copy.mediumRisk : undefined;
   const options = choices(request);
   const scope = request.threadReadScope;
+  const { reason, paths } = approvalDetails(request);
   const restricted = busy || !respond;
   async function send(decision: Decision) {
     if (sending.current || !respond) return;
@@ -99,13 +101,15 @@ function RequestForm({ request, respond }: { request: RuntimeRequest; respond?: 
       {!!risk && <Text style={[shared.meta, s.bold, { color: high ? t.danger : t.warning }]}>{risk}</Text>}
     </View>
     {!!request.sourceLabel && <Text style={[shared.meta, { color: t.secondary }]}>{reviewText(request.sourceLabel)}</Text>}
-    {!!request.reason && <Text selectable style={[shared.body, { color: t.ink }]}>{reviewText(request.reason)}</Text>}
+    {!!reason && <Text selectable style={[shared.body, { color: t.ink }]}>{reviewText(reason)}</Text>}
     {!!request.command && <Text selectable style={[shared.meta, shared.mono, s.code,
       { backgroundColor: t.shell, color: t.ink }]}>{reviewText(request.command)}</Text>}
     {!!request.cwd && <Text selectable style={[shared.small, shared.mono, { color: t.secondary }]}>{reviewText(request.cwd)}</Text>}
-    {!!request.paths?.length && <Text selectable style={[shared.meta, shared.mono, { color: t.ink }]}>
-      {request.paths.map(reviewText).join('\n')}
+    {!!paths.length && <Text selectable style={[shared.meta, shared.mono, { color: t.ink }]}>
+      {paths.map(reviewText).join('\n')}
     </Text>}
+    {request.kind === 'REQUEST_KIND_FILE_CHANGE_APPROVAL' && <FilePreview proposal listedPaths={paths}
+      item={request.threadId === request.presentThreadId ? request.itemId : undefined} />}
     {scope && <Text selectable style={[shared.meta, { color: t.secondary }]}>{[
       copy.readScope, scope.targetThreadId, scope.afterOrdinal && copy.afterRow + ' ' + scope.afterOrdinal,
       scope.beforeOrdinal && copy.beforeRow + ' ' + scope.beforeOrdinal, scope.limit && copy.rowLimit + ' ' + scope.limit,
@@ -128,7 +132,8 @@ function RequestForm({ request, respond }: { request: RuntimeRequest; respond?: 
       const primary = option.kind === 'DECISION_KIND_ANSWER' || option.kind === 'DECISION_KIND_ACCEPT';
       const label = choiceLabel(option, request, copy);
       const duplicate = options.some(other => other !== option && other.kind === option.kind && other.label === option.label);
-      const detail = [option.label !== label && option.label, duplicate && option.id].filter(Boolean).join(' · ');
+      const localized = choiceDetail(option, copy);
+      const detail = [localized !== label && localized, duplicate && option.id].filter(Boolean).join(' · ');
       const disabled = restricted || !decision;
       return <Pressable key={index} testID={'decision-' + index} accessibilityRole="button" disabled={disabled}
         accessibilityState={{ disabled }} onPress={() => {

@@ -1,9 +1,9 @@
 import type { ReactNode } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Icon, shared, target, useUI } from './chrome';
 
-export function QuoteBlock({ text, draft, children }: {
-  text: string; draft?: boolean; children?: ReactNode;
+export function QuoteBlock({ text, draft, children, open }: {
+  text: string; draft?: boolean; open?: () => void; children?: ReactNode;
 }) {
   const { t, copy } = useUI();
   const ink = draft ? t.composerInk : t.bubbleInk;
@@ -11,10 +11,14 @@ export function QuoteBlock({ text, draft, children }: {
     <View style={draft ? s.draftMark : s.mark}>
       <Icon name="quote" size={draft ? 17 : 15} color={ink + '99'} />
     </View>
-    <Text accessibilityLabel={copy.quote + ', ' + text} numberOfLines={draft ? 2 : undefined}
-      style={[shared.meta, s.text, draft && s.draftText, { color: ink + 'B8' }]}>
+    {draft ? <Pressable disabled={!open} onPress={open} accessibilityRole="button"
+      style={[shared.flex, s.draftText]} testID="quote-preview">
+      <Text style={[shared.small, { color: t.disclosure }]}>{copy.quoteLength.replace('{n}', String(Array.from(text).length))}  ›</Text>
+      <Text numberOfLines={2} style={[shared.meta, { color: ink + 'B8' }]}>{text}</Text>
+    </Pressable> : <Text accessibilityLabel={copy.quote + ', ' + text}
+      style={[shared.meta, s.text, { color: ink + 'B8' }]}>
       {text}
-    </Text>
+    </Text>}
     {children}
   </View>;
 }

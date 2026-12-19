@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { activitySummary } from '../src/activitySummary.ts';
+import { activitySummary, noticeText } from '../src/activitySummary.ts';
 import { strings } from '../src/copy.ts';
-import { readPage, timelineRows } from '../src/timeline.ts';
+import { blockedReason, readPage, timelineRows } from '../src/timeline.ts';
 import type { VPItem } from '../src/transport.ts';
 
 const zh = strings('zh');
@@ -46,4 +46,43 @@ test('only identical consecutive command summaries share a row, retaining every 
   assert.deepEqual(activitySummary(rows[0]!, 2, zh), { icon: 'terminal', label: '已运行 cd 2 次' });
   assert.deepEqual(activitySummary(rows[1]!, 1, en), { icon: 'search', label: 'Ran rg' });
   assert.equal(activitySummary(rows[2]!, 1, zh)?.label, '已运行 pwd');
+});
+
+test('compact provider labels remove paths and quote marks, grouping consecutive reads by turn', () => {
+  const first = tool('Read ' + '\x60/tmp/Example/report.py\x60');
+  const second = tool('Reading \x60tests/test_report.py\x60');
+  assert.equal(activitySummary(first, 1, zh)?.label, '已读取 report.py');
+  assert.equal(activitySummary(tool('List \x60/tmp/Example/\x60'), 1, zh)?.label, '已浏览目录 Example');
+  assert.doesNotMatch(activitySummary(tool('.'), 1, zh)!.label, /\./);
+  const rows = timelineRows([first, second, tool('Read third.py', 'ITEM_STATUS_FAILED')]);
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows[0]?.activity, [first, second]);
+  assert.equal(activitySummary(first, 2, zh)?.label, '已读取 2 个文件');
+});
+
+test('test counts and reasoning duration require explicit data', () => {
+  const command = activity({ kind: 'ITEM_KIND_COMMAND', command: { command: 'python3', testRun: true, passedTests: 5 } });
+  assert.equal(activitySummary(command, 1, zh)?.label, '已运行测试 · 5 项通过');
+  assert.equal(timelineRows([command, command]).length, 2);
+  assert.equal(activitySummary(activity({ kind: 'ITEM_KIND_REASONING', createdAtMs: '1000', updatedAtMs: '13000' }), 1, zh)?.label,
+    '思考 · 12 秒');
+  assert.equal(activitySummary(activity({ kind: 'ITEM_KIND_REASONING' }), 1, en), undefined);
+});
+
+test('failed test runs are labeled as tests without claiming success', () => {
+  const row = activity({ kind: 'ITEM_KIND_COMMAND', status: 'ITEM_STATUS_FAILED',
+    command: { command: 'python3', testRun: true, exitCode: 1 } });
+  assert.equal(activitySummary(row, 1, zh)?.label, '运行测试');
+  assert.equal(activitySummary(row, 1, en)?.label, 'Tests');
+});
+
+test('interrupted and signed-out agents show localized advice, cleared when the thread is running', () => {
+  const thread = { id: 'a', status: 'THREAD_STATUS_CANNOT_RUN', statusError: { code: 'provider.not_logged_in' } };
+  assert.equal(blockedReason(thread, zh), zh.signInOnMac);
+  assert.equal(blockedReason({ ...thread, status: 'THREAD_STATUS_RUNNING' }, zh), undefined);
+  assert.equal(blockedReason({ ...thread, statusError: undefined }, en), en.cannotRun);
+  const notice = (code: string) => activity({ kind: 'ITEM_KIND_NOTICE', notice: { code } });
+  assert.equal(noticeText(notice('switch.recommended'), zh), zh.switchRecommended);
+  assert.equal(noticeText(notice('switch.auto_applied'), en), en.autoSwitched);
+  assert.doesNotMatch(noticeText(notice('unknown.provider_code'), zh)!, /provider_code/);
 });

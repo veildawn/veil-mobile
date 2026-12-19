@@ -20,7 +20,7 @@ test('only a complete current native bridge is presented as a connection', () =>
   const methods = ['subscribeThread', 'nextThreadUpdate', 'endThread', 'threadPage',
     'messageMedia', 'releaseMedia', 'activityDetail', 'startRelayPresence', 'nextRelayPresence',
     'startHostStatus', 'nextHostStatus', 'subscribeAccess', 'waitForAccessChange',
-    'subscribeThreadStatus', 'nextThreadStatus',
+    'subscribeThreadStatuses', 'nextThreadStatus',
     'library', 'providers', 'usage', 'createThread', 'setThreadModel', 'manageThread', 'respondToRequest',
     'sendTurn', 'sendWithModel', 'fingerprint', 'listHosts', 'forget', 'listThreads',
     'conversation', 'send', 'validAddress', 'pairConfigured'] as const;

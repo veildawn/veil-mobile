@@ -1,13 +1,15 @@
+import { hasLineCounts } from './patchLines';
 import { DisclosureArrow, useDisclosure } from './Disclosure';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Icon, shared, target, useUI, type IconName } from './chrome';
-import { strings, type Copy } from './copy';
+import type { Copy } from './copy';
 import { CommandDetail, ViewedImages } from './ActivityDetail';
-import { activitySummary } from './activitySummary';
+import { activitySummary, noticeText, readTarget, toolTitle } from './activitySummary';
 import { agentSwitch } from './agentSwitch';
 import { isImageView } from './timeline';
+import { FilePreview } from './FilePreview';
+import { useState } from 'react';
 import { ThinkingOrb } from './ThinkingOrb';
-import { timelineCopy } from './timelineCopy';
 import type { VeilMessage } from './transport';
 
 function descriptor(message: VeilMessage, copy: Copy): [IconName, string] {
@@ -24,23 +26,12 @@ function descriptor(message: VeilMessage, copy: Copy): [IconName, string] {
   }
 }
 
-function noticeText(message: VeilMessage, copy: Copy) {
-  const item = message.item;
-  const code = message.role === 'error' ? item?.error?.code : item?.notice?.code;
-  if (!code) return undefined;
-  const suffix = item?.status === 'ITEM_STATUS_IN_PROGRESS' ? 'in_progress' :
-    item?.status === 'ITEM_STATUS_FAILED' ? 'failed' : 'completed';
-  const key = message.role + '.' + (code === 'compaction' ? code + '.' + suffix : code);
-  return timelineCopy[key]?.[copy === strings('zh') ? 1 : 0] ?? code;
-
-}
-
 function details(message: VeilMessage, copy: Copy) {
   const item = message.item;
   const cmd = item?.command, tool = item?.toolCall, child = tool?.subagent;
   if (cmd) return [cmd.command, cmd.exitCode != null && copy.exit + ' ' + cmd.exitCode,
     cmd.durationMs && cmd.durationMs + ' ms'].filter(Boolean).join(' · ');
-  if (tool) return [tool.tool, child?.name ?? child?.driver, child?.toolCount && copy.tools + ' ' + child.toolCount]
+  if (tool) return [toolTitle(tool.tool, copy), child?.name ?? child?.driver, child?.toolCount && copy.tools + ' ' + child.toolCount]
     .filter(Boolean).join(' · ');
   return message.text || noticeText(message, copy);
 }
@@ -56,7 +47,8 @@ export function transcriptLine(message: VeilMessage, copy: Copy) {
   return [label, details(message, copy), item?.plan?.explanation,
     ...item?.plan?.steps?.map(step => step.text) ?? [],
     ...item?.attachments?.map(file => file.fileName) ?? [],
-    ...item?.fileChanges?.map(file => file.path + ' +' + (file.additions ?? 0) + ' −' + (file.deletions ?? 0)) ?? [],
+    ...item?.fileChanges?.map(file => hasLineCounts(file)
+      ? file.path + ' +' + (file.additions ?? 0) + ' −' + (file.deletions ?? 0) : file.path) ?? [],
     ...item?.historyAnswers?.map(pair => [pair.question, pair.answer].join('\n')) ?? [],
   ].filter(Boolean).join('\n');
 }
@@ -152,8 +144,10 @@ export function EventRow({ message }: { message: VeilMessage }) {
 
 export function ActivityStep({ message }: { message: VeilMessage }) {
   const { t, copy } = useUI();
-  const [icon, label] = descriptor(message, copy);
+  const [icon, label] = readTarget(message.item?.toolCall?.tool)
+    ? ['book' as const, copy.readTarget] : descriptor(message, copy);
   const detail = details(message, copy);
+  const [selected, setSelected] = useState<number>();
   const inline = !!detail && detail.length <= 36 && !detail.includes('\n');
   return <View style={s.step}>
     <View style={shared.bar}>
@@ -167,15 +161,22 @@ export function ActivityStep({ message }: { message: VeilMessage }) {
     {!inline && !!detail && <Text selectable style={[s.indent, shared.meta, message.item?.command && shared.mono, { color: t.secondary }]}>
       {detail}
     </Text>}
-    {message.item?.fileChanges?.map((file, i) => <View key={i} style={[shared.bar, s.indent]}>
+    {message.item?.fileChanges?.map((file, i) => <Pressable key={i} accessibilityRole="button"
+      accessibilityState={{ expanded: selected === i }} testID={'file-preview-' + message.id + '-' + i}
+      onPress={() => setSelected(previous => previous === i ? undefined : i)}
+      style={[shared.bar, s.indent, { minHeight: target }]}>
       <Text style={[shared.small, { color: t.secondary }]}>{file.kind === 'FILE_CHANGE_KIND_ADD' ? copy.addedFile :
         file.kind === 'FILE_CHANGE_KIND_DELETE' ? copy.deletedFile : file.kind === 'FILE_CHANGE_KIND_MOVE' ?
           copy.movedFile : copy.editedFile}</Text>
-      <Text selectable style={[shared.flex, shared.meta, { color: t.ink }]}>{[file.movedFrom, file.path].filter(Boolean).join(' → ')}</Text>
-      <Text style={[shared.small, { color: t.addition }]}>+{file.additions ?? 0}
+      <Text style={[shared.flex, shared.meta, { color: t.ink }]}>{[file.movedFrom, file.path].filter(Boolean).join(' → ')}</Text>
+      {hasLineCounts(file) && <Text style={[shared.small, { color: t.addition }]}>+{file.additions ?? 0}
         <Text style={{ color: t.danger }}>  −{file.deletions ?? 0}</Text>
-      </Text>
-    </View>)}
+      </Text>}
+      <DisclosureArrow open={selected === i} color={t.secondary} />
+    </Pressable>)}
+    {selected != null && <FilePreview key={selected + '-' + message.item?.status} item={message.id} index={selected}
+      listedPaths={message.item?.fileChanges?.map(file => file.path ?? '')}
+      proposal={message.item?.status === 'ITEM_STATUS_IN_PROGRESS'} />}
     <MessageExtras message={message} />
   </View>;
 }
@@ -192,20 +193,23 @@ export function Activity({ messages }: { messages: VeilMessage[] }) {
   const changes = messages.flatMap(m => m.item?.status === 'ITEM_STATUS_COMPLETED' ? m.item.fileChanges ?? [] : []);
   const summary = activitySummary(message, messages.length, copy);
   const [icon, fallback] = descriptor(message, copy);
-  const name = item?.toolCall?.tool || fallback;
+  const name = item?.toolCall ? toolTitle(item.toolCall.tool, copy) : fallback;
   const count = String(messages.length);
   const showImages = image && (!item?.status || item.status === 'ITEM_STATUS_COMPLETED');
   const imageLabel = running ? copy.viewingImage : !showImages ? copy.image :
     messages.length === 1 ? copy.viewedOne : copy.viewedMany.replace('{n}', count);
-  const label = image ? imageLabel : summary?.label ??
-    (messages.length === 1 ? name : name + ' ' + copy.times.replace('{n}', count));
-  const expandable = command || showImages || messages.some(m => m.text.trim() || m.item?.textTruncated ||
+  const distinct = new Set(changes.map(file => file.path).filter(Boolean));
+  const group = distinct.size > 1 && distinct.size === changes.length
+    ? copy.editedGroup.replace('{n}', String(distinct.size)) : undefined;
+  const label = group ?? (image ? imageLabel : summary?.label ??
+    (messages.length === 1 ? name : name + ' ' + copy.times.replace('{n}', count)));
+  const expandable = command || showImages || !!readTarget(item?.toolCall?.tool) || messages.some(m => m.text.trim() || m.item?.textTruncated ||
     m.item?.fileChanges?.length || m.item?.toolCall?.subagent || m.item?.attachments?.length || m.item?.historyAnswers?.length);
   const heading = <>
     {thinking ? <ThinkingOrb /> :
       <Icon name={image ? 'photos' : summary?.icon ?? icon} size={17} color={t.activityIcon} />}
-    <Text numberOfLines={expandable ? 1 : undefined} style={[shared.body, s.summaryText, { color: t.activity }]}>{label}</Text>
-    {!open && !!changes.length && <Text style={[shared.small, { color: t.addition }]}>
+    <Text numberOfLines={2} style={[shared.body, s.summaryText, { color: t.activity }]}>{label}</Text>
+    {!open && !!changes.length && changes.every(hasLineCounts) && <Text style={[shared.small, { color: t.addition }]}>
       +{changes.reduce((n, file) => n + (file.additions ?? 0), 0)}
       <Text style={{ color: t.danger }}>  −{changes.reduce((n, file) => n + (file.deletions ?? 0), 0)}</Text>
     </Text>}
@@ -224,7 +228,7 @@ export function Activity({ messages }: { messages: VeilMessage[] }) {
     {open && <View style={s.detail}>
       {command ? <CommandDetail messages={messages} /> :
         showImages ? <ViewedImages messages={messages} /> :
-        messages.map(m => m.item?.toolCall?.subagent || m.item?.fileChanges?.length ?
+        messages.map(m => m.item?.toolCall?.subagent || m.item?.fileChanges?.length || readTarget(m.item?.toolCall?.tool) ?
           <ActivityStep key={m.id} message={m} /> :
           <View key={m.id} style={s.indent}>
             {!!m.text && <Text selectable style={[shared.meta, { color: t.secondary }]}>{m.text}</Text>}

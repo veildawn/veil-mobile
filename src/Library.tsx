@@ -22,6 +22,7 @@ import type { Library, PairedHost } from './transport';
 function useList<T>(fetch: () => Promise<T> | undefined, apply: (rows: T) => void,
   nextRefresh?: (rows: T) => number) {
   const [status, setStatus] = useState<'loading' | 'ready' | 'failed' | 'retrying'>('loading');
+  const [synced, setSynced] = useState<Date>();
   const reload = useRef(() => {});
   useFocusEffect(useCallback(() => {
     let active = true, pending = false, generation = 0, failures = 0;
@@ -43,11 +44,12 @@ function useList<T>(fetch: () => Promise<T> | undefined, apply: (rows: T) => voi
         setStatus('ready');
         if (rows) {
           apply(rows);
+          if (nextRefresh) setSynced(new Date());
           if (nextRefresh) timer = setTimeout(() => void read(true), nextRefresh(rows));
         }
       } catch {
         if (!active || request !== generation) return;
-        setStatus('failed');
+        if (!silent || failures > 0) setStatus('failed');
         if (nextRefresh) timer = setTimeout(() => void read(true), Math.min(15000, 2000 * 2 ** failures++));
       } finally {
         if (request === generation) pending = false;
@@ -71,6 +73,7 @@ function useList<T>(fetch: () => Promise<T> | undefined, apply: (rows: T) => voi
   }, [fetch, apply, nextRefresh]));
   return {
     loading: status === 'loading' || status === 'retrying',
+    synced,
     failed: status === 'failed' || status === 'retrying',
     reload: () => reload.current(),
   };
@@ -187,39 +190,60 @@ export function Threads({ navigation, route }: Page<'Threads'>) {
   const [filtering, setFiltering] = useState(false);
   const [expansion, setExpansion] = useState(new Map<string, boolean>());
   const [switching, setSwitching] = useState(false);
-  const monitor = useMemo(() => transport && threadMonitor(transport, host.id, setLibrary), [transport, host.id]);
+  const [liveRows, setLiveRows] = useState(false);
+  const updateHost = useCallback((current: PairedHost) => {
+    setHosts(rows => rows.map(item => item.id === current.id ? current : item));
+  }, [setHosts]);
+  const accessVersion = useRef(0);
+  const refreshGrant = useCallback((live: boolean) => {
+    const version = ++accessVersion.current;
+    setLiveRows(live);
+    if (live && transport) void transport.listHosts().then(hosts => {
+      const current = hosts.find(row => row.id === host.id);
+      if (current && version === accessVersion.current) updateHost(current);
+    }).catch(() => {});
+  }, [host.id, transport, updateHost]);
+  const monitor = useMemo(() => transport && threadMonitor(transport, host.id, setLibrary, refreshGrant),
+    [transport, host.id, refreshGrant]);
   const visible = useRef<string[]>([]);
-  const watching = useRef(false);
+  const syncRows = useRef<(() => void) | undefined>(undefined);
   const onViewableItemsChanged = useCallback(({ viewableItems }: { viewableItems: { item: LibraryRow }[] }) => {
     visible.current = viewableItems.flatMap(({ item }) => item.kind === 'thread' ? [item.thread.id] : []);
-    if (watching.current) monitor?.show(visible.current);
-  }, [monitor]);
+    syncRows.current?.();
+  }, []);
   const load = useCallback(() => monitor?.load(), [monitor]);
-  const { loading, failed, reload } = useList(load, setLibrary, threadRefreshDelay);
+  const { loading, failed, reload, synced } = useList(load, setLibrary, threadRefreshDelay);
   const canCreate = !!(transport && host.canSend && !host.singleThread);
   useFocusEffect(useCallback(() => {
-    if (!transport) return;
+    if (!transport || !monitor) return;
     let stop: (() => void) | undefined;
+    let timer: ReturnType<typeof setTimeout>;
     function sync(active: boolean) {
-      watching.current = active;
-      monitor?.show(active ? visible.current : []);
-      stop?.();
-      stop = active && transport ? watchAccess(transport, host.id, current => {
-        setHosts(rows => rows.map(item => item.id === current.id ? current : item));
-      }) : undefined;
+      clearTimeout(timer);
+      syncRows.current = active ? () => sync(true) : undefined;
+      if (!active || visible.current.length) {
+        stop?.();
+        stop = undefined;
+        monitor?.show(active ? visible.current : []);
+      } else {
+        monitor?.show([]);
+        // A row subscription already observes permission changes. Only
+        // hold a dedicated access watch when no rows are visible.
+        timer = setTimeout(() => { if (!stop && transport) stop = watchAccess(transport, host.id, updateHost); }, 350);
+      }
     }
     sync(AppState.currentState === 'active');
     const events = AppState.addEventListener('change', state => sync(state === 'active'));
     return () => { events.remove(); sync(false); };
-  }, [host.id, transport, setHosts, monitor]));
+  }, [host.id, transport, updateHost, monitor]));
   const rows = useMemo(() => libraryRows(threads, filter, query, expansion, copy, projects, canCreate),
     [threads, filter, query, expansion, copy, projects, canCreate]);
   useEffect(() => {
     if (!rows.length) {
       visible.current = [];
-      monitor?.show([]);
+      syncRows.current?.();
     }
-  }, [rows, monitor]);
+  }, [rows]);
   const filtered = !!query.trim() || filter !== 'all';
   const unavailable = failed && !threads.length && !projects.length && !filtered;
   const now = new Date();
@@ -271,7 +295,13 @@ export function Threads({ navigation, route }: Page<'Threads'>) {
             {filtered && <Button secondary label={copy.resetResults} onPress={() => { setQuery(''); setFilter('all'); }} />}
           </EmptyState>}
         ListHeaderComponent={failed && !unavailable ?
-          <Notice message={copy.threadRefreshFailed} retry={reload} /> : undefined}
+          <View style={shared.bar}>
+            <Text accessibilityLiveRegion="polite" style={[shared.small, shared.flex, { color: t.warning }]}>
+              {[copy.staleList, synced && copy.lastSync.replace('{time}', synced.toLocaleTimeString()),
+                liveRows && copy.statusLive].filter(Boolean).join(' · ')}
+            </Text>
+            <IconButton name="retry" label={copy.retry} onPress={reload} disabled={loading} />
+          </View> : undefined}
         renderItem={({ item: row }) => {
           if (row.kind === 'section') {
             const attention = row.key === 'needsYou';
@@ -317,6 +347,9 @@ export function Threads({ navigation, route }: Page<'Threads'>) {
               </Text>}
             </Pressable>;
           }
+          if (row.kind === 'attention') return <Text style={[s.empty, shared.meta, { color: t.warning }]}>
+            {copy.inAttention.replace('{n}', String(row.count))}
+          </Text>;
           if (row.kind === 'empty') return <Text style={[s.empty, shared.meta, { color: t.secondary }]}>{copy.emptyProject}</Text>;
           const item = row.thread;
           const draft = host.canSend ? drafts.get(draftKey(host.id, item.id)) : undefined;
