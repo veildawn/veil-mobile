@@ -50,7 +50,8 @@ function QuestionField({ q, value, edit, disabled }: {
       return <Pressable key={index} testID={'answer-' + q.id + '-' + index}
         accessibilityRole={q.multiSelect ? 'checkbox' : 'radio'} accessibilityState={{ checked: selected }}
         disabled={disabled} onPress={() => edit(selectAnswer(q, value, option.label))}
-        style={[shared.bar, s.option, { backgroundColor: selected ? t.tint : t.paper }]}>
+        style={({ pressed }) => [shared.bar, s.option, { backgroundColor: selected ? t.tint : t.paper,
+          opacity: disabled ? 0.5 : pressed ? 0.65 : 1 }]}>
         <Icon name={selected ? 'complete' : 'circle'} size={19} color={selected ? t.ink : t.secondary} />
         <View style={shared.flex}>
           <Text style={[shared.body, { color: t.ink }]}>{reviewText(option.label)}
@@ -118,7 +119,7 @@ function RequestForm({ request, respond }: { request: RuntimeRequest; respond?: 
     {request.questions?.map(q => <QuestionField key={q.id} q={q} value={drafts.get(q.id) ?? initialAnswer(q)}
       disabled={restricted} edit={value => setDrafts(old => new Map(old).set(q.id, value))} />)}
     {note === undefined ? <Pressable accessibilityRole="button" disabled={restricted} onPress={() => setNote('')}
-      style={s.note}><Text style={[shared.meta, { color: t.secondary }]}>{copy.declineNote}</Text></Pressable> :
+      style={({ pressed }) => [s.note, (pressed || restricted) && shared.pressed]}><Text style={[shared.meta, { color: t.secondary }]}>{copy.declineNote}</Text></Pressable> :
       <TextInput multiline autoFocus value={note} onChangeText={setNote} editable={!restricted}
         placeholder={copy.declineNote} placeholderTextColor={t.secondary} accessibilityLabel={copy.declineNote}
         style={[shared.body, s.option, { backgroundColor: t.paper, color: t.ink }]} />}

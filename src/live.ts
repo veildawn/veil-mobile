@@ -36,6 +36,34 @@ export function watchAccess(
   return () => { stopped = true; clearTimeout(retry); close(); };
 }
 
+// Streamed text arrives faster than the display refreshes. Apply the updates
+// received within a frame in one render. Snapshots flush immediately.
+export function frameBatch<T>(flush: (items: T[]) => void,
+  schedule: (run: () => void) => number = requestAnimationFrame, unschedule: (id: number) => void = cancelAnimationFrame) {
+  let pending: T[] = [], frame: number | undefined;
+  function run() {
+    frame = undefined;
+    const items = pending;
+    pending = [];
+    if (items.length) flush(items);
+  }
+  return {
+    push(item: T, immediate = false) {
+      pending.push(item);
+      if (!immediate) frame ??= schedule(run);
+      else {
+        if (frame != null) unschedule(frame);
+        run();
+      }
+    },
+    cancel() {
+      if (frame != null) unschedule(frame);
+      frame = undefined;
+      pending = [];
+    },
+  };
+}
+
 // Only one read is outstanding. The next promise resolves when VP pushes a
 // frame. A stale read cannot deliver content into a different conversation.
 export function watchConversation(

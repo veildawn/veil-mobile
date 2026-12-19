@@ -41,8 +41,9 @@ export function PermissionMenu({ host, instance, mode, close, save, busy }: Sett
   }
   return <Menu title={copy.permissions} close={close} busy={busy} header={<View style={s.heading}>
     <Text accessibilityRole="header" style={[s.title, { color: t.ink }]}>{copy.permissions}</Text>
-    <Pressable hitSlop={8} accessibilityRole="button" accessibilityState={{ expanded: help }} onPress={() => setHelp(!help)}>
-      <Text style={s.learn}>{copy.learnMore}</Text>
+    <Pressable hitSlop={13} accessibilityRole="button" accessibilityState={{ expanded: help }} onPress={() => setHelp(!help)}
+      style={({ pressed }) => pressed && shared.pressed}>
+      <Text style={[s.learn, { color: t.disclosure }]}>{copy.learnMore}</Text>
     </Pressable>
   </View>}>
     {help && <Text style={[shared.meta, s.note, { color: t.secondary }]}>{copy.permissionHelp}</Text>}
@@ -75,7 +76,7 @@ const s = StyleSheet.create({
   field: { marginHorizontal: 8, marginBottom: 14, paddingHorizontal: 14, paddingVertical: 12, borderRadius: 16 },
   heading: { alignItems: 'center', paddingTop: 9, paddingBottom: 15 },
   title: { fontWeight: '600', fontSize: 15, lineHeight: 19 },
-  learn: { color: '#1686EB', fontSize: 14, lineHeight: 19, fontWeight: '500' },
+  learn: { fontSize: 14, lineHeight: 19, fontWeight: '500' },
   group: { marginHorizontal: 11, marginBottom: 12, borderRadius: 25, borderCurve: 'continuous', overflow: 'hidden' },
   row: { flexDirection: 'row', alignItems: 'center', paddingLeft: 16, gap: 13 },
   text: { flexDirection: 'row', alignItems: 'center', minHeight: 64, gap: 9, paddingVertical: 10, paddingRight: 18 },

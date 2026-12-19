@@ -12,7 +12,7 @@ export function QuoteBlock({ text, draft, children, open }: {
       <Icon name="quote" size={draft ? 17 : 15} color={ink + '99'} />
     </View>
     {draft ? <Pressable disabled={!open} onPress={open} accessibilityRole="button"
-      style={[shared.flex, s.draftText]} testID="quote-preview">
+      style={({ pressed }) => [shared.flex, s.draftText, pressed && shared.pressed]} testID="quote-preview">
       <Text style={[shared.small, { color: t.disclosure }]}>{copy.quoteLength.replace('{n}', String(Array.from(text).length))}  ›</Text>
       <Text numberOfLines={2} style={[shared.meta, { color: ink + 'B8' }]}>{text}</Text>
     </Pressable> : <Text accessibilityLabel={copy.quote + ', ' + text}

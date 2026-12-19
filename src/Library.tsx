@@ -257,7 +257,7 @@ export function Threads({ navigation, route }: Page<'Threads'>) {
   }
   const multi = hosts.length > 1;
   const activeFilter = filter !== 'all' && <Pressable accessibilityRole="button" onPress={() => setFilter('all')}
-    style={[shared.bar, s.filter]} accessibilityLabel={copy[filter] + ', ' + copy.clearFilter}>
+    style={({ pressed }) => [shared.bar, s.filter, pressed && s.pressed]} accessibilityLabel={copy[filter] + ', ' + copy.clearFilter}>
     <Text style={[shared.meta, { color: t.ink }]}>{copy[filter]} · {rows.length}</Text>
     <Icon name="clear" size={14} color={t.secondary} />
   </Pressable>;

@@ -130,7 +130,12 @@ export function needsPreviousPage(ordinal?: string, cursor?: string) {
   return gap > 0n && gap <= BigInt(pageSize);
 }
 
-export function timelineRows(messages: VeilMessage[]): TimelineRow[] {
+// A superseded thought is shown as finished. Keep one copy per source message.
+const finished = new WeakMap<VeilMessage, VeilMessage>();
+
+// Pass the prior result so unchanged groups keep their identity and memoized
+// rows skip rendering while another message streams.
+export function timelineRows(messages: VeilMessage[], previous?: TimelineRow[]): TimelineRow[] {
   const rows: TimelineRow[] = [];
   // Match VeilUI.TimelineRow without changing the source items used by the next delta.
   const lastByTurn = new Map<string, VeilMessage>();
@@ -145,7 +150,9 @@ export function timelineRows(messages: VeilMessage[]): TimelineRow[] {
       const item = message.item;
       if (item?.kind === 'ITEM_KIND_REASONING') {
         if (item.status === 'ITEM_STATUS_IN_PROGRESS' && turn && lastByTurn.get(turn) !== message) {
-          message = { ...message, item: { ...item, status: 'ITEM_STATUS_COMPLETED' } };
+          let copy = finished.get(message);
+          if (!copy) finished.set(message, copy = { ...message, item: { ...item, status: 'ITEM_STATUS_COMPLETED' } });
+          message = copy;
         }
         if (message.item?.status === 'ITEM_STATUS_COMPLETED' && !item.textTruncated && !message.text.trim()) continue;
       }
@@ -155,5 +162,10 @@ export function timelineRows(messages: VeilMessage[]): TimelineRow[] {
       rows.splice(rows.length - 1, 0, message);
     } else rows.push(message);
   }
-  return rows;
+  if (!previous?.length) return rows;
+  const prior = new Map(previous.map(row => [row.id, row]));
+  return rows.map(row => {
+    const old = prior.get(row.id)?.activity, next = row.activity;
+    return old && next && old.length === next.length && old.every((m, i) => m === next[i]) ? prior.get(row.id)! : row;
+  });
 }

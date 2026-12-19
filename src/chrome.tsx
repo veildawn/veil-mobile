@@ -117,6 +117,7 @@ export const shared = StyleSheet.create({
   body: { fontSize: 16, lineHeight: 24 },
   meta: { fontSize: 14, lineHeight: 20 },
   small: { fontSize: 13, lineHeight: 18 },
+  pressed: { opacity: 0.55 },
   mono: { fontFamily: Platform.select({ ios: 'Menlo', default: 'monospace' }) },
   shadow: {
     shadowColor: '#000000', shadowOpacity: 0.095, shadowRadius: 9,
@@ -322,7 +323,8 @@ export function Notice({ message, retry }: { message: string; retry?: () => void
   return <View style={[s.notice, { backgroundColor: t.paper }]}>
     <Icon name="warning" size={18} color={t.danger} />
     <Text style={[shared.meta, shared.flex, { color: t.danger }]} accessibilityLiveRegion="polite">{message}</Text>
-    {retry && <Pressable accessibilityRole="button" onPress={retry} style={s.retry}>
+    {retry && <Pressable accessibilityRole="button" onPress={retry}
+      style={({ pressed }) => [s.retry, pressed && s.pressed]}>
       <Text style={[shared.meta, { color: t.ink, fontWeight: '600' }]}>{copy.retry}</Text>
     </Pressable>}
   </View>;

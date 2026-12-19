@@ -106,7 +106,7 @@ function AudioControls({ player, title }: { player: VideoPlayer; title: string }
   const progress = duration > 0 ? Math.min(1, elapsed / duration) : 0;
   return <View style={[shared.bar, s.audio, { backgroundColor: t.shell, borderColor: t.line }]}>
     <Pressable accessibilityRole="button" accessibilityLabel={isPlaying ? copy.pause : copy.play}
-      style={[shared.center, s.disc, { backgroundColor: t.action }]} onPress={() => {
+      hitSlop={6} style={({ pressed }) => [shared.center, s.disc, { backgroundColor: t.action }, pressed && shared.pressed]} onPress={() => {
         if (isPlaying) player.pause();
         else if (ended) player.replay();
         else player.play();
@@ -197,7 +197,8 @@ export function MessageMedia({ item, media, pending }: { item: string; media: Me
       : <ErrorRow label={copy.updateBuild} />;
     if (kind === 'video' && !remote) return <Pressable accessibilityRole="button"
       accessibilityLabel={[copy.play, title, copy.video, duration && mediaTime(Math.round(duration / 1000))].filter(Boolean).join(', ')}
-      testID="media-video" disabled={loading} onPress={() => setRequested(true)} style={s.video}>
+      testID="media-video" disabled={loading} onPress={() => setRequested(true)}
+      style={({ pressed }) => [s.video, pressed && { opacity: 0.8 }]}>
       {preview?.imageJpeg && <Image source={{ uri: 'data:image/jpeg;base64,' + preview.imageJpeg }}
         style={StyleSheet.absoluteFill} resizeMode="contain" />}
       <View style={[shared.center, s.videoPlay]}>
@@ -226,7 +227,8 @@ export function MessageMedia({ item, media, pending }: { item: string; media: Me
       <ActivityIndicator color={t.secondary} />
     </View>;
     return <>
-      <Pressable accessibilityRole="imagebutton" accessibilityLabel={title} testID="media-image" onPress={() => setFull(true)}>
+      <Pressable accessibilityRole="imagebutton" accessibilityLabel={title} testID="media-image" onPress={() => setFull(true)}
+        style={({ pressed }) => pressed && { opacity: 0.8 }}>
         <Image key={file.attempt} source={{ uri }}
           style={[s.picture, { aspectRatio: ratio, backgroundColor: t.shell }]} resizeMode="contain"
           onLoad={({ nativeEvent: { source } }) => {

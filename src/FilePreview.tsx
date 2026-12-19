@@ -59,7 +59,7 @@ export function FilePreview({ item, index, select, proposal = false, listedPaths
     {files.length > 1 && (full || !select) && <ScrollView horizontal style={s.tabs} contentContainerStyle={s.tabRow}>
       {files.map((entry, i) => <Pressable key={i} accessibilityRole="button" accessibilityState={{ selected: selection === i }}
         onPress={() => (select ?? setTab)(i)}
-        style={[s.tab, { backgroundColor: selection === i ? t.tint : t.shell }]}>
+        style={({ pressed }) => [s.tab, { backgroundColor: selection === i ? t.tint : t.shell }, pressed && shared.pressed]}>
         <Text style={[shared.small, { color: t.ink }]}>{reviewText(entry.path || String(i + 1))}</Text>
       </Pressable>)}
     </ScrollView>}
@@ -87,7 +87,7 @@ export function FilePreview({ item, index, select, proposal = false, listedPaths
     {tabs}
     {lines.slice(0, 6).map((line, i) => <Line key={i} line={line.length > 200 ? line.slice(0, 200) + '…' : line} />)}
     {!!lines.length && <Pressable accessibilityRole="button" testID="view-full-diff"
-      onPress={() => setFull(true)} style={[shared.bar, s.open]}>
+      onPress={() => setFull(true)} style={({ pressed }) => [shared.bar, s.open, pressed && shared.pressed]}>
       <Text style={[shared.meta, { color: t.disclosure }]}>{truncated ? copy.openPreview : copy.fullDiff}</Text>
       <Icon name="chevron" color={t.disclosure} size={12} />
     </Pressable>}

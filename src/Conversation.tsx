@@ -80,7 +80,8 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
   const { messages, loading, failed, canSend, sending, draft, edit } = chat;
   const fresh = !messages.length && !chat.olderCursor && canSend;
   const title = (chat.thread ? chat.thread.title : thread.title) || (fresh ? copy.newThread : copy.untitled);
-  const rows = useMemo(() => timelineRows(messages), [messages]);
+  const priorRows = useRef<TimelineRow[]>([]);
+  const rows = useMemo(() => priorRows.current = timelineRows(messages, priorRows.current), [messages]);
   const [panel, setPanel] = useState<'permissions' | 'rename' | 'models' | 'subagents' | 'changes' | 'files'>();
   const models = canSend && !!transport && (composing || !!chat.thread?.selection?.instanceId);
   const catalog = useProviders(host, models);
@@ -122,11 +123,6 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
   const blocked = blockedReason(chat.thread, copy);
   const pending = chat.thread?.pendingRequests || chat.thread?.status === 'THREAD_STATUS_WAITING_APPROVAL' ||
     chat.thread?.status === 'THREAD_STATUS_WAITING_ANSWER';
-  const details = useMemo(() => ({
-    subagents: messages.filter(m => m.item?.toolCall?.subagent),
-    changes: messages.filter(m => m.item?.fileChanges?.length),
-    files: messages.filter(m => m.item?.attachments?.length),
-  }), [messages]);
   // Save a row and its inset, never the transcript or an absolute scroll offset.
   const positionKey = draftKey(host.id, thread.id);
   const saved = useRef(positions.get(positionKey));
@@ -322,6 +318,10 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
     ] },
   );
 
+  const details = useMemo(() => panel === 'subagents' ? messages.filter(m => m.item?.toolCall?.subagent) :
+    panel === 'changes' ? messages.filter(m => m.item?.fileChanges?.length) :
+    panel === 'files' ? messages.filter(m => m.item?.attachments?.length) : [], [messages, panel]);
+
   const options = popup?.kind === 'quota' ? quota?.details :
     popup?.kind === 'effort' && canChangeModel && entry?.efforts && <EffortOptions levels={entry.efforts} value={effort}
       choose={value => { setPopup(undefined); void changeEffort(value); }} />;
@@ -393,7 +393,7 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
           }} scrollEventThrottle={32}
           ListHeaderComponent={<View>
             {chat.olderCursor && <Pressable accessibilityRole="button" accessibilityLabel={copy.older} testID="conversation-older"
-              style={s.older} disabled={!!loading}
+              style={({ pressed }) => [s.older, pressed && shared.pressed]} disabled={!!loading}
               onPress={() => { follow.current = false; remember(offset.current); setShowLatest(true); void chat.older(); }}>
               {loading === 'older' ? <ActivityIndicator color={t.secondary} /> :
                 <Icon name="up" color={t.secondary} size={12} />}
@@ -462,10 +462,10 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
       title={panel === 'changes' ? copy.threadChanges : copy[panel]} subtitle={copy.loadedMessages} close={() => setPanel(undefined)}
       expandable>
       <View style={[s.inset, s.details]}>
-        {!details[panel].length && <Text style={[shared.body, { color: t.secondary }]}>
+        {!details.length && <Text style={[shared.body, { color: t.secondary }]}>
           {panel === 'files' ? copy.noFiles : panel === 'changes' ? copy.noChanges : copy.noAgents}
         </Text>}
-        {details[panel].map(message => panel === 'files' ? <MessageExtras key={message.id} message={message} foldAttachments={false} /> :
+        {details.map(message => panel === 'files' ? <MessageExtras key={message.id} message={message} foldAttachments={false} /> :
           <ActivityStep key={message.id} message={message} />)}
       </View>
     </Menu>}

@@ -1,7 +1,7 @@
 import { requireOptionalNativeModule } from 'expo';
 import { File } from 'expo-file-system';
 import { Alert, Image, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
-import { FloatingMenu, Icon, shared, useUI } from './chrome';
+import { FloatingMenu, Icon, shared, target, useUI } from './chrome';
 import { Glass } from './Glass';
 import { validFiles, type DraftFile } from './state';
 
@@ -70,7 +70,7 @@ export function AttachmentStrip({ files, change, sending }: FilesProps & { sendi
       {file.type.startsWith('image/') ? <Image source={{ uri: file.uri }} style={s.thumb} /> : <Icon name="file" />}
       <Text style={[shared.meta, { color: t.ink, maxWidth: 142 }]} numberOfLines={1} ellipsizeMode="middle">{file.name}</Text>
       <Pressable disabled={sending} accessibilityRole="button" testID={'remove-file-' + i}
-        accessibilityLabel={copy.removeFile + ', ' + file.name} style={[shared.center, s.remove]}
+        accessibilityLabel={copy.removeFile + ', ' + file.name} style={({ pressed }) => [shared.center, s.remove, (pressed || sending) && shared.pressed]}
         onPress={() => change(files.filter((_, index) => index !== i))}>
         <Icon name="close" size={15} />
       </Pressable>
@@ -88,5 +88,5 @@ const s = StyleSheet.create({
   strip: { gap: 8, paddingHorizontal: 8, paddingTop: 6 },
   chip: { paddingLeft: 8, borderRadius: 14, gap: 6 },
   thumb: { width: 34, height: 34, borderRadius: 8 },
-  remove: { height: 44, width: 40 },
+  remove: { height: target, width: 40 },
 });

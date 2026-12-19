@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { watchAccess, watchConversation } from '../src/live.ts';
+import { frameBatch, watchAccess, watchConversation } from '../src/live.ts';
 import { applyUpdate, needsPreviousPage, readingPosition, readPage, timelineRows, type Timeline, type TimelineRow } from '../src/timeline.ts';
 import type { VeilHostTransport, VPItem } from '../src/transport.ts';
 
@@ -148,4 +148,34 @@ test('the reading anchor follows a visible row across pagination and keeps the h
   assert.equal(needsPreviousPage('1', '62'), false);
   assert.equal(needsPreviousPage('100', '60'), false);
   assert.equal(needsPreviousPage('1'), false);
+});
+
+test('streaming one message keeps the identity of every other row', () => {
+  const page = snapshot([item('1', 'COMMAND'), item('2', 'COMMAND'), item('3', 'USER_MESSAGE'),
+    { ...item('4', 'REASONING', 'thinking'), turnId: 'two' }, { ...item('5'), turnId: 'two' }]);
+  const rows = timelineRows(page.messages);
+  const next = applyUpdate(page, { delta: { appends: [{ itemId: '5', text: 'more' }] } }, 't');
+  const updated = timelineRows(next.messages, rows);
+  assert.deepEqual(updated.map((row, i) => row === rows[i]), [true, true, true, false]);
+  assert.equal(updated[3]?.text, 'more');
+  const grown = applyUpdate(next, { delta: { items: [{ ...item('6', 'COMMAND'), turnId: 'two' }] } }, 't');
+  assert.deepEqual(timelineRows(grown.messages, updated).map((row, i) => row === updated[i]), [true, true, true, true, false]);
+});
+
+test('updates within a frame are applied together and a snapshot is not delayed', () => {
+  const flushed: number[][] = [];
+  let scheduled: (() => void) | undefined, cancelled = 0;
+  const batch = frameBatch<number>(items => flushed.push(items), run => { scheduled = run; return 1; }, () => { cancelled++; });
+  batch.push(1);
+  batch.push(2);
+  assert.deepEqual(flushed, []);
+  scheduled!();
+  assert.deepEqual(flushed, [[1, 2]]);
+  batch.push(3);
+  batch.push(4, true);
+  assert.deepEqual([flushed[1], cancelled], [[3, 4], 1]);
+  batch.push(5);
+  batch.cancel();
+  batch.push(6, true);
+  assert.deepEqual(flushed[2], [6]);
 });

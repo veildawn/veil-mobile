@@ -73,7 +73,7 @@ export function MessageExtras({ message, foldAttachments = true }: { message: Ve
       <Text style={[shared.meta, { color: t.ink, flexShrink: 1 }]} numberOfLines={2}>{file.fileName || copy.attachment}</Text>
       {file.byteSize && <Text style={[shared.small, { color: t.secondary }]}>{sizeLabel(file.byteSize)}</Text>}
     </View>)}
-    {foldable && <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={toggle}
+    {foldable && <Pressable accessibilityRole="button" accessibilityState={{ expanded }} onPress={toggle} hitSlop={9}
       style={({ pressed }) => [s.extraToggle, { backgroundColor: t.paper, opacity: pressed ? 0.65 : 1 }]}>
       <Text style={[shared.small, { color: t.secondary }]}>{
         expanded ? copy.collapse : copy.moreAttachments.replace('{n}', String(attachments.length - shown.length))
@@ -107,7 +107,7 @@ export function EventRow({ message }: { message: VeilMessage }) {
   if (message.role === 'plan') return <View style={[s.plan, { borderColor: t.line }]}>
     <Pressable testID="toggle-plan" accessibilityRole="button" accessibilityState={{ expanded }}
       accessibilityHint={expanded ? copy.hideSteps : copy.showSteps} onPress={toggle}
-      style={[shared.bar, { minHeight: target }]}>
+      style={({ pressed }) => [shared.bar, { minHeight: target }, pressed && shared.pressed]}>
       <Icon name={icon} color={t.ink} size={17} />
       <Text style={[shared.flex, s.strong, { color: t.ink }]}>{label}</Text>
       {!!steps.length && <Text style={[shared.small, { color: tone }]}>{completed} / {steps.length}</Text>}
@@ -171,7 +171,7 @@ export function ActivityStep({ message }: { message: VeilMessage }) {
         anchor(event.nativeEvent.pageY);
         setSelected(previous => previous === i ? undefined : i);
       }}
-      style={[shared.bar, !filesOnly && s.indent, { minHeight: target }]}>
+      style={({ pressed }) => [shared.bar, !filesOnly && s.indent, { minHeight: target }, pressed && shared.pressed]}>
       <Text style={[shared.small, { color: t.secondary }]}>{file.kind === 'FILE_CHANGE_KIND_ADD' ? copy.addedFile :
         file.kind === 'FILE_CHANGE_KIND_DELETE' ? copy.deletedFile : file.kind === 'FILE_CHANGE_KIND_MOVE' ?
           copy.movedFile : copy.editedFile}</Text>

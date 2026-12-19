@@ -70,7 +70,7 @@ export function Composer({ draft, onEdit, onSend, input, permissions, canAttach,
         setPreview(undefined);
       }} />}
     {jumpToUnread && <Pressable accessibilityRole="button" testID="conversation-unread"
-      onPress={jumpToUnread} style={[s.unread, shared.bar, { backgroundColor: t.action }]}>
+      onPress={jumpToUnread} style={({ pressed }) => [s.unread, shared.bar, { backgroundColor: t.action }, pressed && s.pressed]}>
       <Icon name="latest" size={14} strong color={t.actionInk} />
       <Text style={[shared.small, { color: t.actionInk, fontWeight: '600' }]}>{copy.newContent}</Text>
     </Pressable>}

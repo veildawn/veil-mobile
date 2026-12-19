@@ -28,7 +28,8 @@ export function AgentSwitchRow({ message }: { message: VeilMessage }) {
     {!!summary && <View style={s.summary}>
       <Text style={[s.caption, { color: t.activity }]}>{summary}</Text>
       {!!handoff && <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }}
-        testID={'toggle-handoff-' + message.id} hitSlop={12} onPress={toggle}>
+        testID={'toggle-handoff-' + message.id} hitSlop={16} onPress={toggle}
+        style={({ pressed }) => pressed && shared.pressed}>
         <Text style={[s.caption, s.link, { color: t.composerFocus }]}>{open ? hide : show}</Text>
       </Pressable>}
     </View>}

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
-import { watchConversation } from './live';
-import { applyUpdate, readPage, type Timeline } from './timeline';
+import { frameBatch, watchConversation } from './live';
+import { applyUpdate, readPage, type Timeline, type Update } from './timeline';
 import type { Decision, RuntimeRequest } from './requests';
 import { hasReply, splitDraft, tooLong } from './message';
 import { useSession } from './session';
@@ -47,8 +47,10 @@ export function useConversation(host: PairedHost, thread: VeilThread, created: (
     const current = ++generation.current;
     setLoading('refresh');
     setFailed(false);
+    const batch = frameBatch<Update>(updates => setPage(old =>
+      updates.reduce((page, update) => applyUpdate(page, update, thread.id), old)));
     const stop = watchConversation(transport, host.id, thread.id, update => {
-      setPage(old => applyUpdate(old, update, thread.id));
+      batch.push(update, !!update.snapshot);
       if (update.snapshot) {
         // The authenticated handshake preceding each snapshot refreshed the
         // native grant. Ignore late reads after navigation or backgrounding.
@@ -65,7 +67,7 @@ export function useConversation(host: PairedHost, thread: VeilThread, created: (
       setReconnecting(true);
       setLoading(now => now === 'refresh' ? null : now);
     });
-    return () => { generation.current++; stop(); };
+    return () => { generation.current++; stop(); batch.cancel(); };
   }, [transport, live, focused, foreground, host.id, thread.id, reload, setHosts]);
 
   function refresh() {

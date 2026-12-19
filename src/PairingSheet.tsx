@@ -295,7 +295,7 @@ export function PairingSheet({
             {transport && <>
               <Pressable accessibilityRole="button" accessibilityState={{ expanded: advanced }}
                 testID="advanced" disabled={!!opening} onPress={() => { Keyboard.dismiss(); setAdvanced(!advanced); setNotice(undefined); }}
-                style={[s.touch, shared.bar, s.advanced]}>
+                style={({ pressed }) => [s.touch, shared.bar, s.advanced, pressed && shared.pressed]}>
                 <Text style={[shared.meta, { color: t.secondary, flexShrink: 1 }]} numberOfLines={2}>
                   {address.trim() ? copy[route.mode] + ' · ' + address.trim() : copy.advanced}
                 </Text>
