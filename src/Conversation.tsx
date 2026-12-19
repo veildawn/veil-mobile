@@ -382,7 +382,7 @@ export function Conversation({ navigation, route }: Page<'Conversation'>) {
         {!details[panel].length && <Text style={[shared.body, { color: t.secondary }]}>
           {panel === 'files' ? copy.noFiles : panel === 'changes' ? copy.noChanges : copy.noAgents}
         </Text>}
-        {details[panel].map(message => panel === 'files' ? <MessageExtras key={message.id} message={message} /> :
+        {details[panel].map(message => panel === 'files' ? <MessageExtras key={message.id} message={message} foldAttachments={false} /> :
           <ActivityStep key={message.id} message={message} />)}
       </View>
     </Menu>}

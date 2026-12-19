@@ -68,11 +68,11 @@ function sizeLabel(bytes: string) {
   return Number((value / 1048576).toFixed(1)) + ' MB';
 }
 
-export function MessageExtras({ message }: { message: VeilMessage }) {
+export function MessageExtras({ message, foldAttachments = true }: { message: VeilMessage; foldAttachments?: boolean }) {
   const { copy, t } = useUI();
   const { open: expanded, toggle } = useDisclosure();
   const attachments = message.item?.attachments ?? [];
-  const foldable = message.role === 'user' && attachments.length > 4;
+  const foldable = foldAttachments && message.role === 'user' && attachments.length > 4;
   const shown = foldable && !expanded ? attachments.slice(0, 3) : attachments;
   return <>
     {shown.map((file, index) => <View key={index} style={[shared.bar, s.extra]}>
